@@ -1,0 +1,138 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1480 980" width="1480" height="980" role="img" aria-labelledby="title desc">
+  <title id="title">OrderFlow distributed order management architecture</title>
+  <desc id="desc">Architecture diagram showing a client talking to FastAPI services, Apache Kafka carrying order events, and each service owning its PostgreSQL schema.</desc>
+
+  <rect width="1480" height="980" fill="#f7f8fa"/>
+
+  <text x="40" y="42" font-family="Segoe UI, Arial, sans-serif" font-size="26" font-weight="700" fill="#1b2430">OrderFlow - Phase 0 architecture</text>
+  <text x="40" y="68" font-family="Segoe UI, Arial, sans-serif" font-size="14" fill="#4b5563">Choreography-based saga. Services communicate through Kafka. Each service owns its tables. No cross-service foreign keys.</text>
+
+  <rect x="40" y="100" width="180" height="88" rx="8" fill="#ffffff" stroke="#334155" stroke-width="1.5"/>
+  <text x="130" y="138" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="16" font-weight="700" fill="#1b2430">Client</text>
+  <text x="130" y="162" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="12" fill="#475569">POST /api/v1/orders</text>
+  <text x="130" y="178" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="12" fill="#475569">GET order status</text>
+
+  <line x1="220" y1="144" x2="268" y2="144" stroke="#334155" stroke-width="1.5"/>
+  <polygon points="268,144 258,139 258,149" fill="#334155"/>
+
+  <rect x="272" y="92" width="250" height="104" rx="8" fill="#e8f1ff" stroke="#1d4ed8" stroke-width="1.5"/>
+  <text x="397" y="128" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="16" font-weight="700" fill="#1e3a8a">Order Service</text>
+  <text x="397" y="150" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="12" fill="#1e40af">Create, status, confirm, cancel</text>
+  <text x="397" y="168" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="12" fill="#1e40af">Publishes orders.* events</text>
+  <text x="397" y="184" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="12" fill="#1e40af">Consumes inventory and payment results</text>
+
+  <rect x="40" y="250" width="1400" height="210" rx="10" fill="#fff7ed" stroke="#c2410c" stroke-width="1.5"/>
+  <text x="60" y="282" font-family="Segoe UI, Arial, sans-serif" font-size="16" font-weight="700" fill="#9a3412">Apache Kafka broker at localhost:9092</text>
+  <text x="60" y="304" font-family="Segoe UI, Arial, sans-serif" font-size="12" fill="#9a3412">Topics, partitions, offsets, consumer groups. Message key is order_id so events for one order stay ordered on one partition.</text>
+
+  <rect x="60" y="324" width="200" height="52" rx="6" fill="#ffffff" stroke="#ea580c" stroke-width="1.2"/>
+  <text x="160" y="346" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="13" font-weight="700" fill="#9a3412">orders.created</text>
+  <text x="160" y="364" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#9a3412">Order to Inventory</text>
+
+  <rect x="276" y="324" width="210" height="52" rx="6" fill="#ffffff" stroke="#ea580c" stroke-width="1.2"/>
+  <text x="381" y="346" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="13" font-weight="700" fill="#9a3412">inventory.reserved</text>
+  <text x="381" y="364" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#9a3412">Inventory to Payment, Order</text>
+
+  <rect x="502" y="324" width="210" height="52" rx="6" fill="#ffffff" stroke="#ea580c" stroke-width="1.2"/>
+  <text x="607" y="346" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="13" font-weight="700" fill="#9a3412">inventory.rejected</text>
+  <text x="607" y="364" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#9a3412">Inventory to Order</text>
+
+  <rect x="728" y="324" width="210" height="52" rx="6" fill="#ffffff" stroke="#ea580c" stroke-width="1.2"/>
+  <text x="833" y="346" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="13" font-weight="700" fill="#9a3412">payments.completed</text>
+  <text x="833" y="364" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#9a3412">Payment to Order</text>
+
+  <rect x="954" y="324" width="200" height="52" rx="6" fill="#ffffff" stroke="#ea580c" stroke-width="1.2"/>
+  <text x="1054" y="346" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="13" font-weight="700" fill="#9a3412">payments.failed</text>
+  <text x="1054" y="364" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#9a3412">Payment to Order</text>
+
+  <rect x="1170" y="324" width="240" height="52" rx="6" fill="#ffffff" stroke="#ea580c" stroke-width="1.2"/>
+  <text x="1290" y="346" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="13" font-weight="700" fill="#9a3412">inventory.release</text>
+  <text x="1290" y="364" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#9a3412">Order to Inventory compensation</text>
+
+  <rect x="60" y="390" width="210" height="48" rx="6" fill="#ffffff" stroke="#ea580c" stroke-width="1.2"/>
+  <text x="165" y="410" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="13" font-weight="700" fill="#9a3412">orders.confirmed</text>
+  <text x="165" y="426" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#9a3412">Order to Notification</text>
+
+  <rect x="286" y="390" width="210" height="48" rx="6" fill="#ffffff" stroke="#ea580c" stroke-width="1.2"/>
+  <text x="391" y="410" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="13" font-weight="700" fill="#9a3412">orders.cancelled</text>
+  <text x="391" y="426" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#9a3412">Order to Notification</text>
+
+  <rect x="512" y="390" width="280" height="48" rx="6" fill="#ffffff" stroke="#ea580c" stroke-width="1.2"/>
+  <text x="652" y="410" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="13" font-weight="700" fill="#9a3412">*.dlq dead-letter topics</text>
+  <text x="652" y="426" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#9a3412">Repeated processing failures, Phase 6</text>
+
+  <rect x="808" y="390" width="300" height="48" rx="6" fill="#ffffff" stroke="#ea580c" stroke-width="1.2"/>
+  <text x="958" y="410" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="13" font-weight="700" fill="#9a3412">Consumer groups</text>
+  <text x="958" y="426" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#9a3412">order, inventory, payment, notification</text>
+
+  <rect x="1124" y="390" width="286" height="48" rx="6" fill="#ffffff" stroke="#ea580c" stroke-width="1.2"/>
+  <text x="1267" y="410" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="13" font-weight="700" fill="#9a3412">Delivery guarantee</text>
+  <text x="1267" y="426" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#9a3412">At-least-once + idempotent consumers</text>
+
+  <line x1="397" y1="196" x2="397" y2="246" stroke="#1d4ed8" stroke-width="1.5"/>
+  <polygon points="397,250 392,240 402,240" fill="#1d4ed8"/>
+
+  <rect x="40" y="500" width="320" height="150" rx="8" fill="#ecfdf5" stroke="#047857" stroke-width="1.5"/>
+  <text x="200" y="534" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="16" font-weight="700" fill="#065f46">Inventory Service</text>
+  <text x="200" y="560" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="12" fill="#047857">Consumes orders.created</text>
+  <text x="200" y="578" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="12" fill="#047857">Reserves or rejects stock</text>
+  <text x="200" y="596" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="12" fill="#047857">Consumes inventory.release</text>
+  <text x="200" y="614" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="12" fill="#047857">Publishes reserved / rejected</text>
+  <text x="200" y="632" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="12" fill="#047857">Row lock on inventory rows</text>
+
+  <rect x="400" y="500" width="320" height="150" rx="8" fill="#f5f3ff" stroke="#6d28d9" stroke-width="1.5"/>
+  <text x="560" y="534" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="16" font-weight="700" fill="#5b21b6">Payment Service</text>
+  <text x="560" y="560" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="12" fill="#6d28d9">Consumes inventory.reserved</text>
+  <text x="560" y="578" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="12" fill="#6d28d9">Simulates payment internally</text>
+  <text x="560" y="596" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="12" fill="#6d28d9">One payment per order_id</text>
+  <text x="560" y="614" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="12" fill="#6d28d9">Publishes completed or failed</text>
+  <text x="560" y="632" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="12" fill="#6d28d9">No external payment gateway</text>
+
+  <rect x="760" y="500" width="320" height="150" rx="8" fill="#fdf2f8" stroke="#be185d" stroke-width="1.5"/>
+  <text x="920" y="534" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="16" font-weight="700" fill="#9d174d">Notification Service</text>
+  <text x="920" y="560" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="12" fill="#be185d">Consumes orders.confirmed</text>
+  <text x="920" y="578" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="12" fill="#be185d">Consumes orders.cancelled</text>
+  <text x="920" y="596" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="12" fill="#be185d">Records notification history</text>
+  <text x="920" y="614" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="12" fill="#be185d">Tracks notification status</text>
+  <text x="920" y="632" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="12" fill="#be185d">No email or SMS provider</text>
+
+  <rect x="1120" y="500" width="320" height="150" rx="8" fill="#f8fafc" stroke="#334155" stroke-width="1.5"/>
+  <text x="1280" y="534" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="16" font-weight="700" fill="#1b2430">PostgreSQL</text>
+  <text x="1280" y="560" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="12" fill="#334155">One local server</text>
+  <text x="1280" y="578" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="12" fill="#334155">Schema per service</text>
+  <text x="1280" y="596" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="12" fill="#334155">order_service</text>
+  <text x="1280" y="614" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="12" fill="#334155">inventory_service</text>
+  <text x="1280" y="632" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="12" fill="#334155">payment_service, notification_service</text>
+
+  <line x1="200" y1="460" x2="200" y2="496" stroke="#047857" stroke-width="1.5"/>
+  <polygon points="200,500 195,490 205,490" fill="#047857"/>
+  <line x1="560" y1="460" x2="560" y2="496" stroke="#6d28d9" stroke-width="1.5"/>
+  <polygon points="560,500 555,490 565,490" fill="#6d28d9"/>
+  <line x1="920" y1="460" x2="920" y2="496" stroke="#be185d" stroke-width="1.5"/>
+  <polygon points="920,500 915,490 925,490" fill="#be185d"/>
+  <line x1="1280" y1="460" x2="1280" y2="496" stroke="#334155" stroke-width="1.5"/>
+  <polygon points="1280,500 1275,490 1285,490" fill="#334155"/>
+
+  <rect x="40" y="680" width="700" height="250" rx="8" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
+  <text x="60" y="712" font-family="Segoe UI, Arial, sans-serif" font-size="16" font-weight="700" fill="#1b2430">Happy path</text>
+  <text x="60" y="740" font-family="Segoe UI, Arial, sans-serif" font-size="13" fill="#334155">1. Client creates an order. Order Service stores PENDING and returns quickly.</text>
+  <text x="60" y="762" font-family="Segoe UI, Arial, sans-serif" font-size="13" fill="#334155">2. Order Service publishes orders.created.</text>
+  <text x="60" y="784" font-family="Segoe UI, Arial, sans-serif" font-size="13" fill="#334155">3. Inventory Service reserves stock and publishes inventory.reserved.</text>
+  <text x="60" y="806" font-family="Segoe UI, Arial, sans-serif" font-size="13" fill="#334155">4. Payment Service records a successful payment and publishes payments.completed.</text>
+  <text x="60" y="828" font-family="Segoe UI, Arial, sans-serif" font-size="13" fill="#334155">5. Order Service marks the order CONFIRMED and publishes orders.confirmed.</text>
+  <text x="60" y="850" font-family="Segoe UI, Arial, sans-serif" font-size="13" fill="#334155">6. Notification Service records the confirmation.</text>
+  <text x="60" y="880" font-family="Segoe UI, Arial, sans-serif" font-size="13" fill="#334155">The client polls GET /api/v1/orders/{order_id}/status until the order is final.</text>
+  <text x="60" y="906" font-family="Segoe UI, Arial, sans-serif" font-size="13" fill="#334155">Order, inventory, payment, and notification rows become consistent over time.</text>
+
+  <rect x="760" y="680" width="680" height="250" rx="8" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
+  <text x="780" y="712" font-family="Segoe UI, Arial, sans-serif" font-size="16" font-weight="700" fill="#1b2430">Failure and compensation</text>
+  <text x="780" y="740" font-family="Segoe UI, Arial, sans-serif" font-size="13" fill="#334155">Inventory rejection: publish inventory.rejected. Order becomes CANCELLED.</text>
+  <text x="780" y="762" font-family="Segoe UI, Arial, sans-serif" font-size="13" fill="#334155">No stock was reserved, so no inventory.release is required.</text>
+  <text x="780" y="792" font-family="Segoe UI, Arial, sans-serif" font-size="13" fill="#334155">Payment failure after reservation:</text>
+  <text x="780" y="814" font-family="Segoe UI, Arial, sans-serif" font-size="13" fill="#334155">Payment publishes payments.failed. Order becomes CANCELLED.</text>
+  <text x="780" y="836" font-family="Segoe UI, Arial, sans-serif" font-size="13" fill="#334155">Order publishes inventory.release. Inventory returns reserved units.</text>
+  <text x="780" y="866" font-family="Segoe UI, Arial, sans-serif" font-size="13" fill="#334155">This compensation is the choreography saga. Each service reacts to events</text>
+  <text x="780" y="888" font-family="Segoe UI, Arial, sans-serif" font-size="13" fill="#334155">and undoes its own work. There is no central orchestrator process.</text>
+  <text x="780" y="914" font-family="Segoe UI, Arial, sans-serif" font-size="13" fill="#334155">Duplicate events are ignored by processed_events and unique business keys.</text>
+</svg>
