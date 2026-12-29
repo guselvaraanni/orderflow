@@ -1,6 +1,6 @@
 # Kafka topics and event contracts
 
-This document is the Phase 0 contract for OrderFlow. Implementation starts in later phases.
+This document is the Kafka contract for OrderFlow. Phase 2 creates the business topics and implements the envelope, producer, and consumer. Service consumers arrive in later phases.
 
 Bootstrap server: `localhost:9092`
 
@@ -26,13 +26,15 @@ Replication factor: **1** for a single local broker.
 
 | Field | Purpose |
 | --- | --- |
-| `event_id` | Unique id for this event instance. Consumers store it in `processed_events` so a redelivery is ignored. |
-| `event_type` | Business name. Must match the topic for the events designed here. |
+| `event_id` | Unique UUID for this event instance. Consumers store it in `processed_events` so a redelivery is ignored. |
+| `event_type` | Business name. Matches the topic for business events. The demo and tests reuse `orders.created` on temporary topics. |
 | `event_version` | Schema version. Start at `1`. |
 | `occurred_at` | UTC ISO-8601 timestamp of when the producing service accepted the business fact. |
 | `payload` | Event-specific body. |
 
-Consumers must reject payloads that fail validation. Invalid messages are retried only if the failure looks transient. After the retry limit, they go to a dead-letter topic.
+Every field is required when an event is received. Consumers reject events that fail validation.
+
+The envelope is implemented in `shared/events/envelope.py`. Create the business topics with `python -m scripts.create_topics`.
 
 ## Business topics
 

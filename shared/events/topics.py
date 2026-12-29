@@ -1,0 +1,22 @@
+ORDERS_CREATED = "orders.created"
+INVENTORY_RESERVED = "inventory.reserved"
+INVENTORY_REJECTED = "inventory.rejected"
+INVENTORY_RELEASE = "inventory.release"
+PAYMENTS_COMPLETED = "payments.completed"
+PAYMENTS_FAILED = "payments.failed"
+ORDERS_CONFIRMED = "orders.confirmed"
+ORDERS_CANCELLED = "orders.cancelled"
+
+BUSINESS_TOPICS: tuple[str, ...] = (
+    ORDERS_CREATED,
+    INVENTORY_RESERVED,
+    INVENTORY_REJECTED,
+    INVENTORY_RELEASE,
+    PAYMENTS_COMPLETED,
+    PAYMENTS_FAILED,
+    ORDERS_CONFIRMED,
+    ORDERS_CANCELLED,
+)
+
+DEFAULT_PARTITIONS = 3
+DEFAULT_REPLICATION_FACTOR = 1

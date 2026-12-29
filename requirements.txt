@@ -1,0 +1,5 @@
+# Dependencies for the shared modules, scripts, and Kafka tests.
+confluent-kafka>=2.6,<3.0
+pydantic>=2.10,<3.0
+python-dotenv>=1.0,<2.0
+pytest>=8.3,<10.0

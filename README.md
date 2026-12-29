@@ -2,7 +2,7 @@
 
 OrderFlow is a learning project for distributed backend engineering with FastAPI, PostgreSQL, and Apache Kafka.
 
-**Current status:** Phase 1 complete. The Order Service can create and retrieve orders stored in PostgreSQL. Every order stays `PENDING` because Kafka processing is added in later phases. A separate endpoint checks whether the local Kafka broker is reachable.
+**Current status:** Phase 2 complete. The Order Service can create and retrieve orders stored in PostgreSQL. Shared Kafka producer and consumer modules are ready, and the OrderFlow topics can be created locally. The Order Service does not publish events yet, so every order stays `PENDING`.
 
 ## What this project teaches
 
@@ -45,6 +45,16 @@ orderflow/
             tests/
             pytest.ini
             requirements.txt
+    shared/
+        events/              Event envelope, topics, connection, producer, consumer
+        logging/             Logging setup
+    scripts/
+        check_kafka.py
+        create_topics.py
+        demo_events.py
+    tests/                   Kafka unit and integration tests
+    pytest.ini
+    requirements.txt
     docs/
     .env.example
     .gitignore
@@ -143,6 +153,36 @@ docker start orderflow-kafka
 ```
 
 Inspect the broker logs with `docker logs orderflow-kafka`.
+
+## Kafka topics and a test event
+
+Run these commands from the repository root with the virtual environment active. If you have not installed the Order Service dependencies, run `pip install -r requirements.txt` first.
+
+```powershell
+python -m scripts.check_kafka
+python -m scripts.create_topics
+python -m scripts.demo_events
+```
+
+- `check_kafka` confirms that Python can reach the broker and exits with code 1 if it cannot.
+- `create_topics` creates the eight business topics with 3 partitions and a replication factor of 1. Running it again leaves existing topics alone.
+- `demo_events` publishes one `orders.created` test event and consumes it. It uses a temporary `orderflow.demo.*` topic and deletes that topic afterwards, so test data stays off the real topics.
+
+Inspect topics and consumer groups from inside the container:
+
+```powershell
+docker exec orderflow-kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list
+docker exec orderflow-kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --describe --topic orders.created
+docker exec orderflow-kafka /opt/kafka/bin/kafka-consumer-groups.sh --bootstrap-server localhost:9092 --list
+```
+
+### How events move
+
+- `shared/events/envelope.py` defines the common event format and converts it to and from UTF-8 JSON bytes.
+- `shared/events/producer.py` sends an event with a message key and waits for the broker to acknowledge it. It raises `PublishError` on failure.
+- `shared/events/consumer.py` reads an event, calls a handler, and commits the offset only after the handler succeeds.
+
+If an event is invalid or its handler fails, the consumer raises the error and leaves the offset uncommitted, so the event is delivered again after a restart. Retries and dead-letter topics are planned for Phase 6.
 
 ## Run the Order Service
 
@@ -282,7 +322,15 @@ The order and its items are inserted in one database transaction.
 
 ## Tests
 
-From `services\order_service`:
+Kafka tests, from the repository root:
+
+```powershell
+pytest -v
+```
+
+Integration tests create and delete a temporary topic. They are skipped if Kafka is not running. Use `pytest -m "not integration"` to run only the unit tests.
+
+Order Service tests, from `services\order_service`:
 
 ```powershell
 pytest -v
@@ -292,10 +340,11 @@ The tests run against the PostgreSQL database in `TEST_DATABASE_URL`, apply the 
 
 ## Current limitations
 
-- No Kafka events are published or consumed yet. `/health/kafka` only checks connectivity.
+- Kafka is exercised by the demo script and tests. Creating an order does not publish an event yet.
+- Failed or invalid messages stop the consumer. Retries and dead-letter topics come in Phase 6.
 - The client supplies `unit_price`. In a production system the price would come from a trusted catalog.
 - There is no authentication.
 
 ## Next step
 
-Phase 2 connects to Kafka at `localhost:9092`, creates the topics, and adds basic producer and consumer modules.
+Phase 3 adds the Inventory Service and uses these Kafka modules to reserve stock when an order is created.

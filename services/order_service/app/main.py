@@ -11,11 +11,9 @@ from app.config import get_settings
 from app.database import get_db
 from app.kafka.health import check_kafka
 from app.services.order_service import OrderNotFoundError
+from shared.logging.setup import configure_logging
 
-logging.basicConfig(
-    level=get_settings().log_level,
-    format="%(asctime)s %(levelname)s [order-service] %(name)s: %(message)s",
-)
+configure_logging("order-service", get_settings().log_level)
 logger = logging.getLogger(__name__)
 
 app = FastAPI(
