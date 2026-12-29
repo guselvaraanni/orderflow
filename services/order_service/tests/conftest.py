@@ -36,7 +36,10 @@ from sqlalchemy.orm import Session  # noqa: E402
 
 from app.config import DB_SCHEMA  # noqa: E402
 from app.database import SessionLocal, engine  # noqa: E402
+from app.kafka.publisher import get_publisher  # noqa: E402
 from app.main import app  # noqa: E402
+from shared.events.envelope import EventEnvelope  # noqa: E402
+from shared.events.producer import DeliveryInfo  # noqa: E402
 from tests.client import ApiClient  # noqa: E402
 
 
@@ -59,6 +62,26 @@ def clean_tables() -> Iterator[None]:
                 "RESTART IDENTITY CASCADE"
             )
         )
+
+
+class FakePublisher:
+    def __init__(self) -> None:
+        self.published: list[tuple[str, EventEnvelope, str | int]] = []
+        self.error: Exception | None = None
+
+    def publish(self, topic: str, event: EventEnvelope, key: str | int):
+        if self.error is not None:
+            raise self.error
+        self.published.append((topic, event, key))
+        return DeliveryInfo(topic, 0, len(self.published) - 1)
+
+
+@pytest.fixture(autouse=True)
+def publisher() -> Iterator[FakePublisher]:
+    fake = FakePublisher()
+    app.dependency_overrides[get_publisher] = lambda: fake
+    yield fake
+    app.dependency_overrides.pop(get_publisher, None)
 
 
 @pytest.fixture(scope="session")

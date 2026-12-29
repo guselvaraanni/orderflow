@@ -2,7 +2,7 @@
 
 OrderFlow is a learning project for distributed backend engineering with FastAPI, PostgreSQL, and Apache Kafka.
 
-**Current status:** Phase 2 complete. The Order Service can create and retrieve orders stored in PostgreSQL. Shared Kafka producer and consumer modules are ready, and the OrderFlow topics can be created locally. The Order Service does not publish events yet, so every order stays `PENDING`.
+**Current status:** Phase 3 complete. The Order Service publishes `orders.created`, and the Inventory Service consumes it to reserve or reject stock. Orders still show `PENDING` because the Order Service starts consuming results in Phase 5.
 
 ## What this project teaches
 
@@ -11,7 +11,7 @@ When a customer places an order, inventory, payment, confirmation, and notificat
 OrderFlow splits the work across four services:
 
 - Order Service (implemented)
-- Inventory Service (planned)
+- Inventory Service (implemented)
 - Payment Service (planned)
 - Notification Service (planned)
 
@@ -39,14 +39,21 @@ orderflow/
                 schemas/         Request and response models
                 services/        Order business logic
                 models/          orders and order_items tables
-                kafka/           Kafka connectivity check
+                kafka/           Kafka health check and orders.created publisher
             alembic/             Database migrations
             alembic.ini
             tests/
             pytest.ini
             requirements.txt
+        inventory_service/
+            app/                 Same layout as the Order Service
+            alembic/
+            alembic.ini
+            tests/
+            pytest.ini
+            requirements.txt
     shared/
-        events/              Event envelope, topics, connection, producer, consumer
+        events/              Event envelope, payloads, topics, connection, producer, consumer
         logging/             Logging setup
     scripts/
         check_kafka.py
@@ -68,6 +75,8 @@ Copy `.env.example` to `.env` at the repository root. `.env` is ignored by Git.
 | Variable | Purpose |
 | --- | --- |
 | `ORDER_DATABASE_URL` | PostgreSQL URL used by the Order Service and Alembic. |
+| `INVENTORY_DATABASE_URL` | PostgreSQL URL used by the Inventory Service and its Alembic migrations. |
+| `INVENTORY_CONSUMER_ENABLED` | Runs the Inventory Kafka consumer. Defaults to `true`. |
 | `TEST_DATABASE_URL` | Separate PostgreSQL database used only by pytest. |
 | `KAFKA_BOOTSTRAP_SERVERS` | Kafka broker address. Defaults to `localhost:9092`. |
 | `LOG_LEVEL` | Python logging level. Defaults to `INFO`. |
@@ -194,11 +203,42 @@ uvicorn app.main:app --reload --port 8000
 
 Interactive API docs: http://127.0.0.1:8000/docs
 
+Start Kafka and run `python -m scripts.create_topics` before creating orders.
+
+## Run the Inventory Service
+
+Open a second terminal at the repository root:
+
+```powershell
+.\.venv\Scripts\Activate.ps1
+pip install -r services\inventory_service\requirements.txt
+cd services\inventory_service
+alembic upgrade head
+uvicorn app.main:app --port 8001
+```
+
+Interactive API docs: http://127.0.0.1:8001/docs
+
+The service starts a background consumer in the `inventory-service` group. When an `orders.created` event arrives:
+
+1. It validates the event payload.
+2. It locks the relevant `inventory` rows with `SELECT ... FOR UPDATE`, in `product_id` order.
+3. If this order was already processed, it reuses the stored decision.
+4. If every item is in stock, it moves the quantities from available to reserved. Otherwise it reserves nothing and records a rejection.
+5. It commits the database transaction, publishes `inventory.reserved` or `inventory.rejected`, and then commits the Kafka offset.
+
+To watch the result events:
+
+```powershell
+docker exec -it orderflow-kafka /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server localhost:9092 --topic inventory.reserved --from-beginning
+docker exec orderflow-kafka /opt/kafka/bin/kafka-consumer-groups.sh --bootstrap-server localhost:9092 --describe --group inventory-service
+```
+
 ## Order Service API
 
 | Method | Path | Purpose | Status codes |
 | --- | --- | --- | --- |
-| `POST` | `/api/v1/orders` | Create an order with `PENDING` status. | 201, 422, 503 |
+| `POST` | `/api/v1/orders` | Create an order with `PENDING` status and publish `orders.created`. | 201, 422, 503 |
 | `GET` | `/api/v1/orders` | List orders, newest first. Optional `customer_id`, `limit` (1-100, default 20), `offset`. | 200, 422, 503 |
 | `GET` | `/api/v1/orders/{order_id}` | Retrieve one order and its items. | 200, 404, 422, 503 |
 | `GET` | `/api/v1/orders/{order_id}/status` | Retrieve the current order status. | 200, 404, 422, 503 |
@@ -309,7 +349,74 @@ When Kafka cannot be reached, it returns `503 Service Unavailable`:
 | --- | --- |
 | 404 | The order does not exist: `{"detail": "Order 999 not found"}` |
 | 422 | The request failed validation. The body lists each invalid field. |
-| 503 | PostgreSQL is unavailable, or Kafka is unavailable for `/health/kafka`. |
+| 503 | PostgreSQL is unavailable, Kafka is unavailable for `/health/kafka`, or an order's event could not be published. In the last case the body includes the saved `order_id`. |
+
+## Inventory Service API
+
+| Method | Path | Purpose | Status codes |
+| --- | --- | --- | --- |
+| `POST` | `/api/v1/products` | Create a product and its inventory row. | 201, 409, 422, 503 |
+| `GET` | `/api/v1/products` | List products. Optional `limit` and `offset`. | 200, 422, 503 |
+| `GET` | `/api/v1/products/{product_id}` | Retrieve one product. | 200, 404, 422, 503 |
+| `GET` | `/api/v1/inventory/{product_id}` | Retrieve available and reserved stock. | 200, 404, 422, 503 |
+| `POST` | `/api/v1/inventory/{product_id}/stock` | Add units to available stock. | 200, 404, 409, 422, 503 |
+| `GET` | `/api/v1/reservations/{order_id}` | Retrieve the inventory decision for an order. | 200, 404, 422, 503 |
+| `GET` | `/health` | Check PostgreSQL and whether the consumer is running. | 200, 503 |
+
+`POST /api/v1/products` request:
+
+```json
+{"sku": "KB-01", "name": "Keyboard", "initial_quantity": 5}
+```
+
+Response `201 Created`:
+
+```json
+{
+  "id": 1,
+  "sku": "KB-01",
+  "name": "Keyboard",
+  "created_at": "2026-12-29T06:57:31.802140Z",
+  "inventory": {
+    "product_id": 1,
+    "available_quantity": 5,
+    "reserved_quantity": 0,
+    "updated_at": "2026-12-29T06:57:31.802140Z"
+  }
+}
+```
+
+`GET /api/v1/products` returns `{"items": [...], "total": 1, "limit": 20, "offset": 0}`.
+
+`GET /api/v1/inventory/1` after an order reserves 2 units:
+
+```json
+{"product_id": 1, "available_quantity": 3, "reserved_quantity": 2, "updated_at": "2026-12-29T06:57:32.031466Z"}
+```
+
+`POST /api/v1/inventory/1/stock` takes `{"quantity": 2}` and returns the updated inventory. A resulting total above 1,000,000 returns `409`.
+
+`GET /api/v1/reservations/1`:
+
+```json
+[
+  {
+    "id": 1,
+    "order_id": 1,
+    "product_id": 1,
+    "quantity": 2,
+    "status": "RESERVED",
+    "rejection_reason": null,
+    "created_at": "2026-12-29T06:57:32.031466Z"
+  }
+]
+```
+
+`GET /health`:
+
+```json
+{"status": "ok", "service": "inventory-service", "consumer": "running"}
+```
 
 ## Order Service data model
 
@@ -319,6 +426,14 @@ Tables live in the `order_service` PostgreSQL schema.
 - `order_items`: identity primary key `id`, foreign key `order_id` to `orders.id` with cascade delete, and a unique `(order_id, product_id)` pair. `product_id` is a plain value because products belong to the Inventory Service.
 
 The order and its items are inserted in one database transaction.
+
+## Inventory Service data model
+
+Tables live in the `inventory_service` PostgreSQL schema.
+
+- `products`: identity primary key `id`, unique `sku`, `name`.
+- `inventory`: `product_id` is both the primary key and a foreign key to `products`. Check constraints keep `available_quantity` and `reserved_quantity` from going negative.
+- `inventory_reservations`: one row per product in an order's decision, with status `RESERVED`, `REJECTED`, or `RELEASED`. `(order_id, product_id)` is unique, so an order cannot reserve the same product twice. `product_id` references `products`; `order_id` is a plain value.
 
 ## Tests
 
@@ -330,21 +445,24 @@ pytest -v
 
 Integration tests create and delete a temporary topic. They are skipped if Kafka is not running. Use `pytest -m "not integration"` to run only the unit tests.
 
-Order Service tests, from `services\order_service`:
+Service tests, from `services\order_service` or `services\inventory_service`:
 
 ```powershell
 pytest -v
 ```
 
-The tests run against the PostgreSQL database in `TEST_DATABASE_URL`, apply the Alembic migrations there, and clear the order tables after each test. Pytest refuses to run if that database has the same name as the runtime database.
+Each service's tests use the PostgreSQL database in `TEST_DATABASE_URL`, apply that service's migrations there, and clear its tables after each test. Pytest refuses to run if that database has the same name as the runtime database. The Inventory tests include one Kafka flow test, which is skipped when Kafka is not running.
 
 ## Current limitations
 
-- Kafka is exercised by the demo script and tests. Creating an order does not publish an event yet.
-- Failed or invalid messages stop the consumer. Retries and dead-letter topics come in Phase 6.
+- The Order Service publishes after committing the order. If that publish fails or the process crashes first, the order stays saved as `PENDING` without an event. Phase 7 addresses this with a transactional outbox.
+- Failed or invalid messages stop the consumer, and `/health` on the Inventory Service then returns `503`. Retries and dead-letter topics come in Phase 6.
+- A redelivered order event republishes its inventory result with a new `event_id`, so later consumers must tolerate duplicates.
+- A rejection in which none of the products exists leaves no stored row. If such an event is redelivered after those product IDs are created, it is evaluated again.
+- Releasing reserved stock is added in Phase 5.
 - The client supplies `unit_price`. In a production system the price would come from a trusted catalog.
 - There is no authentication.
 
 ## Next step
 
-Phase 3 adds the Inventory Service and uses these Kafka modules to reserve stock when an order is created.
+Phase 4 adds the Payment Service, which consumes `inventory.reserved` and simulates payment.

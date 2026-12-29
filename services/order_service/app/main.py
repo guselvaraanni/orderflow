@@ -1,4 +1,6 @@
 import logging
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, Request, status
 from fastapi.responses import JSONResponse
@@ -10,18 +12,34 @@ from app.api.orders import router as orders_router
 from app.config import get_settings
 from app.database import get_db
 from app.kafka.health import check_kafka
+from app.kafka.publisher import OrderPublishError, close_publisher
 from app.services.order_service import OrderNotFoundError
 from shared.logging.setup import configure_logging
 
 configure_logging("order-service", get_settings().log_level)
 logger = logging.getLogger(__name__)
 
+@asynccontextmanager
+async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    yield
+    close_publisher()
+
+
 app = FastAPI(
     title="OrderFlow Order Service",
     version="0.1.0",
     description="Creates orders and exposes their details and status.",
+    lifespan=lifespan,
 )
 app.include_router(orders_router)
+
+
+@app.exception_handler(OrderPublishError)
+def handle_publish_error(_: Request, exc: OrderPublishError) -> JSONResponse:
+    return JSONResponse(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        content={"detail": str(exc), "order_id": exc.order_id},
+    )
 
 
 @app.exception_handler(OrderNotFoundError)

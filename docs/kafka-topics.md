@@ -1,6 +1,6 @@
 # Kafka topics and event contracts
 
-This document is the Kafka contract for OrderFlow. Phase 2 creates the business topics and implements the envelope, producer, and consumer. Service consumers arrive in later phases.
+This document is the Kafka contract for OrderFlow. `orders.created`, `inventory.reserved`, and `inventory.rejected` are implemented, with payload models in `shared/events/payloads.py`. Payment and order-status consumers arrive in later phases.
 
 Bootstrap server: `localhost:9092`
 
@@ -130,6 +130,7 @@ There is no infinite retry loop.
   "occurred_at": "2026-12-24T07:10:01.120Z",
   "payload": {
     "order_id": 1001,
+    "customer_id": 42,
     "reservation_ids": [501],
     "total_amount": "39.98",
     "items": [
@@ -152,6 +153,7 @@ There is no infinite retry loop.
   "occurred_at": "2026-12-24T07:10:01.120Z",
   "payload": {
     "order_id": 1001,
+    "customer_id": 42,
     "reason": "insufficient_stock",
     "items": [
       {
@@ -163,6 +165,8 @@ There is no infinite retry loop.
   }
 }
 ```
+
+`reason` is `insufficient_stock` or `unknown_product`. The `items` list includes every requested item and the stock seen when the decision was made.
 
 ### `payments.completed`
 

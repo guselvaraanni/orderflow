@@ -1,5 +1,6 @@
 import logging
 from dataclasses import dataclass
+from threading import Lock
 from typing import Any
 
 from confluent_kafka import KafkaError, KafkaException, Message, Producer
@@ -40,9 +41,17 @@ class EventProducer:
             "message.timeout.ms": int(timeout * 1000),
         }
         self._producer = producer or Producer(config)
+        # Publishing waits on flush, so one caller uses the client at a time.
+        self._lock = Lock()
 
     def publish(self, topic: str, event: EventEnvelope, key: str | int) -> DeliveryInfo:
         """Publish one event and wait until Kafka acknowledges it."""
+        with self._lock:
+            return self._publish(topic, event, key)
+
+    def _publish(
+        self, topic: str, event: EventEnvelope, key: str | int
+    ) -> DeliveryInfo:
         outcome: dict[str, Any] = {}
 
         def on_delivery(error: KafkaError | None, message: Message) -> None:

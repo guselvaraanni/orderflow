@@ -10,6 +10,7 @@ from app.main import app
 from app.models import Order, OrderItem
 from app.schemas.order import OrderCreate, OrderItemCreate
 from app.services import order_service
+from shared.events.producer import PublishError
 from tests.client import ApiClient
 
 
@@ -225,3 +226,41 @@ def test_create_order_reports_unavailable_database(
 
     assert response.status_code == 503
     assert response.json() == {"detail": "Database unavailable"}
+
+
+def test_create_order_publishes_orders_created(
+    client: ApiClient, order_payload: dict, publisher
+) -> None:
+    body = create(client, order_payload)
+
+    [(topic, event, key)] = publisher.published
+    assert topic == "orders.created"
+    assert key == body["id"]
+    assert event.event_type == "orders.created"
+    assert event.payload == {
+        "order_id": body["id"],
+        "customer_id": 42,
+        "total_amount": "49.98",
+        "items": [
+            {"product_id": 7, "quantity": 2, "unit_price": "19.99"},
+            {"product_id": 9, "quantity": 1, "unit_price": "10.00"},
+        ],
+    }
+
+
+def test_invalid_order_is_not_published(client: ApiClient, publisher) -> None:
+    client.post("/api/v1/orders", json={})
+
+    assert publisher.published == []
+
+
+def test_publish_failure_reports_saved_order(
+    client: ApiClient, db: Session, order_payload: dict, publisher
+) -> None:
+    publisher.error = PublishError("broker down")
+
+    response = client.post("/api/v1/orders", json=order_payload)
+
+    assert response.status_code == 503
+    order_id = response.json()["order_id"]
+    assert db.get(Order, order_id).status == "PENDING"
