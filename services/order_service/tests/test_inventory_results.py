@@ -80,7 +80,11 @@ def test_reserved_event_updates_status(
 
 
 def test_rejected_event_cancels_order(
-    client: ApiClient, db, order_payload: dict, handler: OrderResultHandler
+    client: ApiClient,
+    db,
+    order_payload: dict,
+    handler: OrderResultHandler,
+    publisher: FakePublisher,
 ) -> None:
     order_id = create_order(client, order_payload)
 
@@ -89,6 +93,8 @@ def test_rejected_event_cancels_order(
     order = db.get(Order, order_id)
     assert order is not None
     assert order.status == "CANCELLED"
+    assert [event.event_type for event in publisher.published] == ["orders.cancelled"]
+    assert publisher.published[0].payload["reason"] == "insufficient_stock"
 
 
 def test_duplicate_reserved_event_is_ignored(

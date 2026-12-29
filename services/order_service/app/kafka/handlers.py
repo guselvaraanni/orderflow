@@ -14,6 +14,8 @@ from shared.events.payloads import (
     InventoryRejectedPayload,
     InventoryReleasePayload,
     InventoryReservedPayload,
+    OrderCancelledPayload,
+    OrderConfirmedPayload,
     PaymentCompletedPayload,
     PaymentFailedPayload,
     build_event,
@@ -24,6 +26,8 @@ from shared.events.topics import (
     INVENTORY_REJECTED,
     INVENTORY_RELEASE,
     INVENTORY_RESERVED,
+    ORDERS_CANCELLED,
+    ORDERS_CONFIRMED,
     PAYMENTS_COMPLETED,
     PAYMENTS_FAILED,
 )
@@ -57,7 +61,11 @@ class OrderResultHandler:
                 event, INVENTORY_REJECTED, InventoryRejectedPayload
             )
             with self._session_factory() as db:
-                mark_inventory_rejected(db, rejected.order_id, rejected.reason)
+                order = mark_inventory_rejected(
+                    db, rejected.order_id, rejected.reason
+                )
+            if order.status == "CANCELLED":
+                self._publish_cancelled(order.id, order.customer_id, rejected.reason)
             return
 
         if event.event_type == PAYMENTS_COMPLETED:
@@ -65,7 +73,17 @@ class OrderResultHandler:
                 event, PAYMENTS_COMPLETED, PaymentCompletedPayload
             )
             with self._session_factory() as db:
-                mark_payment_completed(db, completed.order_id)
+                order = mark_payment_completed(db, completed.order_id)
+            if order.status == "CONFIRMED":
+                confirmed_event = build_event(
+                    ORDERS_CONFIRMED,
+                    OrderConfirmedPayload(
+                        order_id=order.id, customer_id=order.customer_id
+                    ),
+                )
+                self._publisher.publish(
+                    ORDERS_CONFIRMED, confirmed_event, key=order.id
+                )
             return
 
         failed = parse_payload(event, PAYMENTS_FAILED, PaymentFailedPayload)
@@ -82,3 +100,15 @@ class OrderResultHandler:
                 ),
             )
             self._publisher.publish(INVENTORY_RELEASE, release, key=failed.order_id)
+            self._publish_cancelled(order.id, order.customer_id, failed.reason)
+
+    def _publish_cancelled(
+        self, order_id: int, customer_id: int, reason: str
+    ) -> None:
+        cancelled = build_event(
+            ORDERS_CANCELLED,
+            OrderCancelledPayload(
+                order_id=order_id, customer_id=customer_id, reason=reason
+            ),
+        )
+        self._publisher.publish(ORDERS_CANCELLED, cancelled, key=order_id)

@@ -2,7 +2,7 @@
 
 OrderFlow is a learning project for distributed backend engineering with FastAPI, PostgreSQL, and Apache Kafka.
 
-**Current status:** Phase 5.3 complete. A failed simulated payment cancels the order and publishes `inventory.release`, and the Inventory Service returns the reserved stock. Final order events and notifications are the next steps.
+**Current status:** Phase 5.4 complete. When an order reaches `CONFIRMED` or `CANCELLED`, the Order Service publishes `orders.confirmed` or `orders.cancelled`. The Notification Service is Phase 5.5.
 
 ## What this project teaches
 
@@ -210,7 +210,7 @@ uvicorn app.main:app --reload --port 8000
 
 Interactive API docs: http://127.0.0.1:8000/docs
 
-Add `ORDER_CONSUMER_ENABLED=true` to `.env`, then start Kafka and run `python -m scripts.create_topics` before creating orders. The Order Service background consumer reads inventory and payment results and updates the order status. `payments.completed` moves the order to `CONFIRMED`, and `payments.failed` moves it to `CANCELLED` and publishes `inventory.release`.
+Add `ORDER_CONSUMER_ENABLED=true` to `.env`, then start Kafka and run `python -m scripts.create_topics` before creating orders. The Order Service background consumer reads inventory and payment results and updates the order status. `payments.completed` moves the order to `CONFIRMED` and publishes `orders.confirmed`. `payments.failed` and `inventory.rejected` move it to `CANCELLED` and publish `orders.cancelled`. A failed payment also publishes `inventory.release`.
 
 ## Run the Inventory Service
 
@@ -532,4 +532,4 @@ Each service's tests use the PostgreSQL database in `TEST_DATABASE_URL`, apply t
 
 ## Next step
 
-Phase 5.4 publishes `orders.confirmed` and `orders.cancelled` after the order reaches a final status.
+Phase 5.5 adds the Notification Service, which records `orders.confirmed` and `orders.cancelled`.

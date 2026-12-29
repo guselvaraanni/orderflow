@@ -72,6 +72,19 @@ class PaymentCompletedPayload(Payload):
     status: Literal["COMPLETED"] = "COMPLETED"
 
 
+class OrderConfirmedPayload(Payload):
+    order_id: Id
+    customer_id: Id
+    status: Literal["CONFIRMED"] = "CONFIRMED"
+
+
+class OrderCancelledPayload(Payload):
+    order_id: Id
+    customer_id: Id
+    status: Literal["CANCELLED"] = "CANCELLED"
+    reason: str
+
+
 class InventoryReleasePayload(Payload):
     order_id: Id
     reason: str

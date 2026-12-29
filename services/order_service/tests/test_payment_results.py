@@ -58,7 +58,11 @@ def status_of(db, order_id: int) -> str:
 
 
 def test_completed_payment_confirms_reserved_order(
-    client: ApiClient, db, order_payload: dict, handler: OrderResultHandler
+    client: ApiClient,
+    db,
+    order_payload: dict,
+    handler: OrderResultHandler,
+    publisher: FakePublisher,
 ) -> None:
     order_id = create_order(client, order_payload)
     handler(reserved(order_id))
@@ -66,6 +70,12 @@ def test_completed_payment_confirms_reserved_order(
     handler(completed(order_id))
 
     assert status_of(db, order_id) == "CONFIRMED"
+    assert [event.event_type for event in publisher.published] == ["orders.confirmed"]
+    assert publisher.published[0].payload == {
+        "order_id": order_id,
+        "customer_id": 42,
+        "status": "CONFIRMED",
+    }
 
 
 def test_failed_payment_cancels_reserved_order(
@@ -81,11 +91,15 @@ def test_failed_payment_cancels_reserved_order(
     handler(failed(order_id))
 
     assert status_of(db, order_id) == "CANCELLED"
-    assert [event.event_type for event in publisher.published] == ["inventory.release"]
+    assert [event.event_type for event in publisher.published] == [
+        "inventory.release",
+        "orders.cancelled",
+    ]
     assert publisher.published[0].payload == {
         "order_id": order_id,
         "reason": "simulated_decline",
     }
+    assert publisher.published[1].payload["status"] == "CANCELLED"
 
 
 def test_payment_before_inventory_result_still_confirms(
@@ -121,7 +135,7 @@ def test_failed_payment_does_not_undo_confirmation(
     handler(failed(order_id))
 
     assert status_of(db, order_id) == "CONFIRMED"
-    assert publisher.published == []
+    assert [event.event_type for event in publisher.published] == ["orders.confirmed"]
 
 
 def test_completed_payment_does_not_reopen_cancelled_order(
