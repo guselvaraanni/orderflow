@@ -1,3 +1,5 @@
+from concurrent.futures import ThreadPoolExecutor
+
 import pytest
 from sqlalchemy import func, select
 
@@ -64,6 +66,19 @@ def test_duplicate_event_creates_one_notification(db, handler) -> None:
     stored = db.get(ProcessedEvent, event.event_id)
     assert stored is not None
     assert stored.event_type == "orders.confirmed"
+
+
+def test_concurrent_duplicates_create_one_notification(db, handler) -> None:
+    event = confirmed()
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        futures = [pool.submit(handler, event) for _ in range(4)]
+        for future in futures:
+            future.result(timeout=15)
+
+    db.expire_all()
+    assert db.scalar(select(func.count()).select_from(Notification)) == 1
+    assert db.get(ProcessedEvent, event.event_id) is not None
 
 
 def test_list_filters_by_order(handler, client: ApiClient) -> None:

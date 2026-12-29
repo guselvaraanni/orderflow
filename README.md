@@ -2,7 +2,7 @@
 
 OrderFlow is a learning project for distributed backend engineering with FastAPI, PostgreSQL, and Apache Kafka.
 
-**Current status:** Phase 8 complete. Concurrent inventory and order updates keep stock and final order status consistent.
+**Current status:** Phase 9.1 complete. The full test suite has been run, and the remaining Notification and Order Service Kafka gaps are covered.
 
 ## What this project teaches
 
@@ -615,7 +615,7 @@ Service tests, from any service folder:
 pytest -v
 ```
 
-Each service's tests use the PostgreSQL database in `TEST_DATABASE_URL`, apply that service's migrations there, and clear its tables after each test. Pytest refuses to run if that database has the same name as the runtime database. The Inventory and Payment tests each include one Kafka flow test, which is skipped when Kafka is not running.
+Each service's tests use the PostgreSQL database in `TEST_DATABASE_URL`, apply that service's migrations there, and clear its tables after each test. Pytest refuses to run if that database has the same name as the runtime database. The Order, Inventory, Payment, and Notification tests each include one Kafka flow test, which is skipped when Kafka is not running.
 
 ## Current limitations
 
@@ -629,4 +629,4 @@ Each service's tests use the PostgreSQL database in `TEST_DATABASE_URL`, apply t
 
 ## Next step
 
-Phase 9.1 runs the full test suite across services and fills any remaining gaps.
+Phase 9.2 adds the database ER SVG.
