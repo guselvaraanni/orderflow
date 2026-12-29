@@ -1,0 +1,157 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1560 1240" width="1560" height="1240" role="img" aria-labelledby="title desc">
+  <title id="title">OrderFlow database entity relationship diagram</title>
+  <desc id="desc">Four PostgreSQL schemas, one per service. Solid lines are foreign keys inside a schema. Logical columns store another service's id and are not foreign keys.</desc>
+
+  <rect width="1560" height="1240" fill="#f7f8fa"/>
+
+  <text x="40" y="42" font-family="Segoe UI, Arial, sans-serif" font-size="26" font-weight="700" fill="#1b2430">OrderFlow - database ER diagram</text>
+  <text x="40" y="68" font-family="Segoe UI, Arial, sans-serif" font-size="14" fill="#4b5563">One PostgreSQL server. Each service owns a schema. There are no cross-service foreign keys.</text>
+
+  <rect x="40" y="100" width="40" height="14" fill="#1d4ed8"/>
+  <text x="88" y="112" font-family="Segoe UI, Arial, sans-serif" font-size="13" fill="#334155">Solid line: foreign key inside one schema</text>
+  <text x="430" y="112" font-family="Segoe UI, Arial, sans-serif" font-size="13" fill="#334155">Columns marked logical store another service's id and are not foreign keys</text>
+  <text x="1080" y="112" font-family="Segoe UI, Arial, sans-serif" font-size="13" fill="#334155">PK primary key, FK foreign key, UK unique</text>
+
+  <rect x="40" y="136" width="720" height="520" rx="10" fill="#e8f1ff" stroke="#1d4ed8" stroke-width="1.5"/>
+  <text x="60" y="166" font-family="Segoe UI, Arial, sans-serif" font-size="18" font-weight="700" fill="#1e3a8a">order_service</text>
+
+  <rect x="60" y="186" width="320" height="196" rx="6" fill="#ffffff" stroke="#1d4ed8" stroke-width="1.2"/>
+  <rect x="60" y="186" width="320" height="28" rx="6" fill="#1d4ed8"/>
+  <text x="76" y="206" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="700" fill="#ffffff">orders</text>
+  <text x="76" y="234" font-family="Consolas, Courier New, monospace" font-size="12" fill="#1e3a8a">id PK</text>
+  <text x="76" y="252" font-family="Consolas, Courier New, monospace" font-size="12" fill="#334155">customer_id</text>
+  <text x="76" y="270" font-family="Consolas, Courier New, monospace" font-size="12" fill="#334155">status</text>
+  <text x="76" y="288" font-family="Consolas, Courier New, monospace" font-size="12" fill="#334155">total_amount</text>
+  <text x="76" y="306" font-family="Consolas, Courier New, monospace" font-size="12" fill="#334155">created_at, updated_at</text>
+  <text x="76" y="328" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#475569">status: PENDING, INVENTORY_RESERVED,</text>
+  <text x="76" y="344" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#475569">CONFIRMED, CANCELLED</text>
+  <text x="76" y="364" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#475569">indexes: (customer_id, id), status</text>
+
+  <rect x="420" y="186" width="320" height="196" rx="6" fill="#ffffff" stroke="#1d4ed8" stroke-width="1.2"/>
+  <rect x="420" y="186" width="320" height="28" rx="6" fill="#1d4ed8"/>
+  <text x="436" y="206" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="700" fill="#ffffff">order_items</text>
+  <text x="436" y="234" font-family="Consolas, Courier New, monospace" font-size="12" fill="#1e3a8a">id PK</text>
+  <text x="436" y="252" font-family="Consolas, Courier New, monospace" font-size="12" fill="#1e3a8a">order_id FK orders.id</text>
+  <text x="436" y="270" font-family="Consolas, Courier New, monospace" font-size="12" fill="#334155">product_id logical</text>
+  <text x="436" y="288" font-family="Consolas, Courier New, monospace" font-size="12" fill="#334155">quantity, unit_price</text>
+  <text x="436" y="316" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#475569">UK (order_id, product_id)</text>
+  <text x="436" y="334" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#475569">cascade delete with the order</text>
+  <text x="436" y="352" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#475569">product_id is not a foreign key</text>
+
+  <line x1="380" y1="250" x2="420" y2="250" stroke="#1d4ed8" stroke-width="1.5"/>
+  <text x="386" y="242" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#1e3a8a">1:N</text>
+
+  <rect x="60" y="406" width="320" height="110" rx="6" fill="#ffffff" stroke="#1d4ed8" stroke-width="1.2"/>
+  <rect x="60" y="406" width="320" height="28" rx="6" fill="#1d4ed8"/>
+  <text x="76" y="426" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="700" fill="#ffffff">processed_events</text>
+  <text x="76" y="454" font-family="Consolas, Courier New, monospace" font-size="12" fill="#1e3a8a">event_id PK</text>
+  <text x="76" y="472" font-family="Consolas, Courier New, monospace" font-size="12" fill="#334155">event_type</text>
+  <text x="76" y="490" font-family="Consolas, Courier New, monospace" font-size="12" fill="#334155">processed_at</text>
+
+  <rect x="420" y="406" width="320" height="150" rx="6" fill="#ffffff" stroke="#1d4ed8" stroke-width="1.2"/>
+  <rect x="420" y="406" width="320" height="28" rx="6" fill="#1d4ed8"/>
+  <text x="436" y="426" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="700" fill="#ffffff">outbox_events</text>
+  <text x="436" y="454" font-family="Consolas, Courier New, monospace" font-size="12" fill="#1e3a8a">id PK</text>
+  <text x="436" y="472" font-family="Consolas, Courier New, monospace" font-size="12" fill="#1e3a8a">event_id UK</text>
+  <text x="436" y="490" font-family="Consolas, Courier New, monospace" font-size="12" fill="#334155">event_type, message_key</text>
+  <text x="436" y="508" font-family="Consolas, Courier New, monospace" font-size="12" fill="#334155">payload JSONB</text>
+  <text x="436" y="526" font-family="Consolas, Courier New, monospace" font-size="12" fill="#334155">created_at, published_at</text>
+  <text x="436" y="544" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#475569">message_key is the order id</text>
+
+  <rect x="800" y="136" width="720" height="520" rx="10" fill="#ecfdf5" stroke="#047857" stroke-width="1.5"/>
+  <text x="820" y="166" font-family="Segoe UI, Arial, sans-serif" font-size="18" font-weight="700" fill="#065f46">inventory_service</text>
+
+  <rect x="820" y="186" width="320" height="150" rx="6" fill="#ffffff" stroke="#047857" stroke-width="1.2"/>
+  <rect x="820" y="186" width="320" height="28" rx="6" fill="#047857"/>
+  <text x="836" y="206" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="700" fill="#ffffff">products</text>
+  <text x="836" y="234" font-family="Consolas, Courier New, monospace" font-size="12" fill="#065f46">id PK</text>
+  <text x="836" y="252" font-family="Consolas, Courier New, monospace" font-size="12" fill="#065f46">sku UK</text>
+  <text x="836" y="270" font-family="Consolas, Courier New, monospace" font-size="12" fill="#334155">name</text>
+  <text x="836" y="288" font-family="Consolas, Courier New, monospace" font-size="12" fill="#334155">created_at</text>
+
+  <rect x="1180" y="186" width="320" height="150" rx="6" fill="#ffffff" stroke="#047857" stroke-width="1.2"/>
+  <rect x="1180" y="186" width="320" height="28" rx="6" fill="#047857"/>
+  <text x="1196" y="206" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="700" fill="#ffffff">inventory</text>
+  <text x="1196" y="234" font-family="Consolas, Courier New, monospace" font-size="12" fill="#065f46">product_id PK, FK products.id</text>
+  <text x="1196" y="252" font-family="Consolas, Courier New, monospace" font-size="12" fill="#334155">available_quantity</text>
+  <text x="1196" y="270" font-family="Consolas, Courier New, monospace" font-size="12" fill="#334155">reserved_quantity</text>
+  <text x="1196" y="288" font-family="Consolas, Courier New, monospace" font-size="12" fill="#334155">updated_at</text>
+  <text x="1196" y="312" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#475569">quantities cannot be negative</text>
+
+  <line x1="1140" y1="250" x2="1180" y2="250" stroke="#047857" stroke-width="1.5"/>
+  <text x="1146" y="242" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#065f46">1:1</text>
+
+  <rect x="820" y="366" width="320" height="190" rx="6" fill="#ffffff" stroke="#047857" stroke-width="1.2"/>
+  <rect x="820" y="366" width="320" height="28" rx="6" fill="#047857"/>
+  <text x="836" y="386" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="700" fill="#ffffff">inventory_reservations</text>
+  <text x="836" y="414" font-family="Consolas, Courier New, monospace" font-size="12" fill="#065f46">id PK</text>
+  <text x="836" y="432" font-family="Consolas, Courier New, monospace" font-size="12" fill="#334155">order_id logical</text>
+  <text x="836" y="450" font-family="Consolas, Courier New, monospace" font-size="12" fill="#065f46">product_id FK products.id</text>
+  <text x="836" y="468" font-family="Consolas, Courier New, monospace" font-size="12" fill="#334155">quantity, status</text>
+  <text x="836" y="486" font-family="Consolas, Courier New, monospace" font-size="12" fill="#334155">rejection_reason</text>
+  <text x="836" y="504" font-family="Consolas, Courier New, monospace" font-size="12" fill="#334155">observed_available</text>
+  <text x="836" y="526" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#475569">UK (order_id, product_id)</text>
+  <text x="836" y="542" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#475569">RESERVED, REJECTED, RELEASED</text>
+
+  <line x1="980" y1="336" x2="980" y2="366" stroke="#047857" stroke-width="1.5"/>
+  <text x="988" y="356" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#065f46">1:N</text>
+
+  <rect x="1180" y="366" width="320" height="110" rx="6" fill="#ffffff" stroke="#047857" stroke-width="1.2"/>
+  <rect x="1180" y="366" width="320" height="28" rx="6" fill="#047857"/>
+  <text x="1196" y="386" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="700" fill="#ffffff">processed_events</text>
+  <text x="1196" y="414" font-family="Consolas, Courier New, monospace" font-size="12" fill="#065f46">event_id PK</text>
+  <text x="1196" y="432" font-family="Consolas, Courier New, monospace" font-size="12" fill="#334155">event_type</text>
+  <text x="1196" y="450" font-family="Consolas, Courier New, monospace" font-size="12" fill="#334155">processed_at</text>
+
+  <rect x="40" y="680" width="720" height="360" rx="10" fill="#fff7ed" stroke="#c2410c" stroke-width="1.5"/>
+  <text x="60" y="710" font-family="Segoe UI, Arial, sans-serif" font-size="18" font-weight="700" fill="#9a3412">payment_service</text>
+
+  <rect x="60" y="730" width="400" height="200" rx="6" fill="#ffffff" stroke="#c2410c" stroke-width="1.2"/>
+  <rect x="60" y="730" width="400" height="28" rx="6" fill="#c2410c"/>
+  <text x="76" y="750" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="700" fill="#ffffff">payments</text>
+  <text x="76" y="778" font-family="Consolas, Courier New, monospace" font-size="12" fill="#9a3412">id PK</text>
+  <text x="76" y="796" font-family="Consolas, Courier New, monospace" font-size="12" fill="#9a3412">order_id UK logical</text>
+  <text x="76" y="814" font-family="Consolas, Courier New, monospace" font-size="12" fill="#334155">customer_id, amount</text>
+  <text x="76" y="832" font-family="Consolas, Courier New, monospace" font-size="12" fill="#334155">status, failure_reason</text>
+  <text x="76" y="850" font-family="Consolas, Courier New, monospace" font-size="12" fill="#334155">created_at</text>
+  <text x="76" y="874" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#475569">COMPLETED or FAILED</text>
+  <text x="76" y="890" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#475569">one payment per order; no card data</text>
+  <text x="76" y="910" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#475569">indexes: customer_id, status</text>
+
+  <rect x="490" y="730" width="250" height="110" rx="6" fill="#ffffff" stroke="#c2410c" stroke-width="1.2"/>
+  <rect x="490" y="730" width="250" height="28" rx="6" fill="#c2410c"/>
+  <text x="506" y="750" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="700" fill="#ffffff">processed_events</text>
+  <text x="506" y="778" font-family="Consolas, Courier New, monospace" font-size="12" fill="#9a3412">event_id PK</text>
+  <text x="506" y="796" font-family="Consolas, Courier New, monospace" font-size="12" fill="#334155">event_type</text>
+  <text x="506" y="814" font-family="Consolas, Courier New, monospace" font-size="12" fill="#334155">processed_at</text>
+
+  <rect x="800" y="680" width="720" height="360" rx="10" fill="#f5f3ff" stroke="#6d28d9" stroke-width="1.5"/>
+  <text x="820" y="710" font-family="Segoe UI, Arial, sans-serif" font-size="18" font-weight="700" fill="#5b21b6">notification_service</text>
+
+  <rect x="820" y="730" width="400" height="200" rx="6" fill="#ffffff" stroke="#6d28d9" stroke-width="1.2"/>
+  <rect x="820" y="730" width="400" height="28" rx="6" fill="#6d28d9"/>
+  <text x="836" y="750" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="700" fill="#ffffff">notifications</text>
+  <text x="836" y="778" font-family="Consolas, Courier New, monospace" font-size="12" fill="#5b21b6">id PK</text>
+  <text x="836" y="796" font-family="Consolas, Courier New, monospace" font-size="12" fill="#5b21b6">event_id UK</text>
+  <text x="836" y="814" font-family="Consolas, Courier New, monospace" font-size="12" fill="#334155">order_id logical, customer_id</text>
+  <text x="836" y="832" font-family="Consolas, Courier New, monospace" font-size="12" fill="#334155">event_type, order_status</text>
+  <text x="836" y="850" font-family="Consolas, Courier New, monospace" font-size="12" fill="#334155">reason, status, created_at</text>
+  <text x="836" y="874" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#475569">CONFIRMED or CANCELLED</text>
+  <text x="836" y="890" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#475569">status is RECORDED; no email or SMS</text>
+  <text x="836" y="910" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#475569">index: order_id</text>
+
+  <rect x="1250" y="730" width="250" height="110" rx="6" fill="#ffffff" stroke="#6d28d9" stroke-width="1.2"/>
+  <rect x="1250" y="730" width="250" height="28" rx="6" fill="#6d28d9"/>
+  <text x="1266" y="750" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="700" fill="#ffffff">processed_events</text>
+  <text x="1266" y="778" font-family="Consolas, Courier New, monospace" font-size="12" fill="#5b21b6">event_id PK</text>
+  <text x="1266" y="796" font-family="Consolas, Courier New, monospace" font-size="12" fill="#334155">event_type</text>
+  <text x="1266" y="814" font-family="Consolas, Courier New, monospace" font-size="12" fill="#334155">processed_at</text>
+
+  <rect x="40" y="1064" width="1480" height="140" rx="8" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
+  <text x="60" y="1094" font-family="Segoe UI, Arial, sans-serif" font-size="16" font-weight="700" fill="#1b2430">How to read this diagram</text>
+  <text x="60" y="1120" font-family="Segoe UI, Arial, sans-serif" font-size="13" fill="#334155">Each colored panel is one PostgreSQL schema. A service writes only its own tables.</text>
+  <text x="60" y="1142" font-family="Segoe UI, Arial, sans-serif" font-size="13" fill="#334155">order_items.product_id, inventory_reservations.order_id, payments.order_id, and notifications.order_id store ids from another service.</text>
+  <text x="60" y="1164" font-family="Segoe UI, Arial, sans-serif" font-size="13" fill="#334155">processed_events exists in every schema. The same Kafka event_id is recorded once so a redelivery does not repeat the business update.</text>
+  <text x="60" y="1186" font-family="Segoe UI, Arial, sans-serif" font-size="13" fill="#334155">outbox_events belongs only to Order Service. The event is stored with the order write, then a publisher sends it to Kafka.</text>
+</svg>

@@ -2,7 +2,7 @@
 
 OrderFlow is a learning project for distributed backend engineering with FastAPI, PostgreSQL, and Apache Kafka.
 
-**Current status:** Phase 9.1 complete. The full test suite has been run, and the remaining Notification and Order Service Kafka gaps are covered.
+**Current status:** Phase 9.2 complete. The database ER diagram shows each service schema and the logical references between them.
 
 ## What this project teaches
 
@@ -23,8 +23,11 @@ The services own their own data and will communicate asynchronously through Kafk
 - [Kafka topics and event contracts](docs/kafka-topics.md)
 - [Locking review](docs/phase-8-locking.md)
 - [Architecture diagram](docs/architecture.svg)
+- [Database ER diagram](docs/database-er.svg)
 
 ![OrderFlow architecture](docs/architecture.svg)
+
+![OrderFlow database ER diagram](docs/database-er.svg)
 
 ## Current layout
 
@@ -629,4 +632,4 @@ Each service's tests use the PostgreSQL database in `TEST_DATABASE_URL`, apply t
 
 ## Next step
 
-Phase 9.2 adds the database ER SVG.
+Phase 9.3 adds the order sequence SVGs.

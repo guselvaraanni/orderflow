@@ -203,7 +203,7 @@ sequenceDiagram
 
 ## Database ownership
 
-One PostgreSQL server is used for local development. Each service uses its own schema and never writes another service's tables. There are no cross-service foreign keys. Product ids stored on order items are logical references only.
+One PostgreSQL server is used for local development. Each service uses its own schema and never writes another service's tables. There are no cross-service foreign keys. Product ids stored on order items are logical references only. See [database-er.svg](database-er.svg).
 
 ### `order_service`
 
@@ -220,7 +220,7 @@ One PostgreSQL server is used for local development. Each service uses its own s
 | --- | --- |
 | `products` | `id` PK. Unique SKU. |
 | `inventory` | `product_id` PK and FK to `products`. `available_quantity`, `reserved_quantity`. |
-| `inventory_reservations` | `id` PK. Unique `(order_id, product_id)` so one order cannot reserve the same product twice. Status `RESERVED` or `RELEASED`. |
+| `inventory_reservations` | `id` PK. Unique `(order_id, product_id)` so one order cannot reserve the same product twice. Status `RESERVED`, `REJECTED`, or `RELEASED`. |
 | `processed_events` | `event_id` PK. |
 
 ### `payment_service`
