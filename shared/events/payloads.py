@@ -72,6 +72,11 @@ class PaymentCompletedPayload(Payload):
     status: Literal["COMPLETED"] = "COMPLETED"
 
 
+class InventoryReleasePayload(Payload):
+    order_id: Id
+    reason: str
+
+
 class PaymentFailedPayload(Payload):
     order_id: Id
     customer_id: Id

@@ -22,6 +22,52 @@ UNKNOWN_PRODUCT = "unknown_product"
 INSUFFICIENT_STOCK = "insufficient_stock"
 
 
+def release_for_order(db: Session, order_id: int) -> None:
+    """Return reserved stock for an order. Safe to call more than once."""
+    try:
+        rows = get_reservations(db, order_id)
+        reserved = [
+            row for row in rows if row.status == ReservationStatus.RESERVED.value
+        ]
+        if not reserved:
+            db.commit()
+            logger.info("Order id=%s has no reserved stock to release", order_id)
+            return
+
+        product_ids = sorted(row.product_id for row in reserved)
+        stock_rows = db.scalars(
+            select(Inventory)
+            .where(Inventory.product_id.in_(product_ids))
+            .order_by(Inventory.product_id)
+            .with_for_update()
+        )
+        stock = {row.product_id: row for row in stock_rows}
+
+        # Lock the reservation rows after the stock rows, matching reserve order.
+        rows = list(
+            db.scalars(
+                select(InventoryReservation)
+                .where(InventoryReservation.order_id == order_id)
+                .order_by(InventoryReservation.id)
+                .with_for_update()
+            )
+        )
+        for row in rows:
+            if row.status != ReservationStatus.RESERVED.value:
+                continue
+            item = stock[row.product_id]
+            item.available_quantity += row.quantity
+            item.reserved_quantity -= row.quantity
+            row.status = ReservationStatus.RELEASED.value
+
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+
+    logger.info("Released inventory for order id=%s", order_id)
+
+
 def get_reservations(db: Session, order_id: int) -> list[InventoryReservation]:
     return list(
         db.scalars(

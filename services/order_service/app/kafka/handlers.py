@@ -1,4 +1,5 @@
 from collections.abc import Callable
+from typing import Protocol
 
 from sqlalchemy.orm import Session
 
@@ -11,24 +12,36 @@ from app.services.order_service import (
 from shared.events.envelope import EventEnvelope
 from shared.events.payloads import (
     InventoryRejectedPayload,
+    InventoryReleasePayload,
     InventoryReservedPayload,
     PaymentCompletedPayload,
     PaymentFailedPayload,
+    build_event,
     parse_payload,
 )
+from shared.events.producer import DeliveryInfo
 from shared.events.topics import (
     INVENTORY_REJECTED,
+    INVENTORY_RELEASE,
     INVENTORY_RESERVED,
     PAYMENTS_COMPLETED,
     PAYMENTS_FAILED,
 )
 
 
+class Publisher(Protocol):
+    def publish(self, topic: str, event: EventEnvelope, key: str | int) -> DeliveryInfo:
+        ...
+
+
 class OrderResultHandler:
     """Updates order status from inventory and payment results."""
 
-    def __init__(self, session_factory: Callable[[], Session]) -> None:
+    def __init__(
+        self, session_factory: Callable[[], Session], publisher: Publisher
+    ) -> None:
         self._session_factory = session_factory
+        self._publisher = publisher
 
     def __call__(self, event: EventEnvelope) -> None:
         if event.event_type == INVENTORY_RESERVED:
@@ -57,4 +70,15 @@ class OrderResultHandler:
 
         failed = parse_payload(event, PAYMENTS_FAILED, PaymentFailedPayload)
         with self._session_factory() as db:
-            mark_payment_failed(db, failed.order_id, failed.reason)
+            order = mark_payment_failed(db, failed.order_id, failed.reason)
+
+        # A confirmed order keeps its reservation. Any other failed payment
+        # means stock was reserved and must be returned.
+        if order.status == "CANCELLED":
+            release = build_event(
+                INVENTORY_RELEASE,
+                InventoryReleasePayload(
+                    order_id=failed.order_id, reason=failed.reason
+                ),
+            )
+            self._publisher.publish(INVENTORY_RELEASE, release, key=failed.order_id)

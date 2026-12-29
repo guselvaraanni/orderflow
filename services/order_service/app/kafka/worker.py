@@ -3,6 +3,7 @@ from threading import Event, Thread
 
 from app.database import SessionLocal
 from app.kafka.handlers import OrderResultHandler
+from app.kafka.publisher import get_publisher
 from shared.events.consumer import EventConsumer
 from shared.events.topics import (
     INVENTORY_REJECTED,
@@ -46,7 +47,7 @@ class OrderWorker:
                 PAYMENTS_FAILED,
             ],
         )
-        handler = OrderResultHandler(SessionLocal)
+        handler = OrderResultHandler(SessionLocal, get_publisher())
         try:
             while not self._stop.is_set():
                 consumer.poll_once(handler)

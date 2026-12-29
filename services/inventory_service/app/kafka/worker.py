@@ -6,7 +6,7 @@ from app.database import SessionLocal
 from app.kafka.handlers import OrderCreatedHandler
 from shared.events.consumer import EventConsumer
 from shared.events.producer import EventProducer
-from shared.events.topics import ORDERS_CREATED
+from shared.events.topics import INVENTORY_RELEASE, ORDERS_CREATED
 
 logger = logging.getLogger(__name__)
 
@@ -34,7 +34,9 @@ class InventoryWorker:
     def _run(self) -> None:
         producer = EventProducer(self._bootstrap_servers, client_id=CONSUMER_GROUP)
         consumer = EventConsumer(
-            self._bootstrap_servers, CONSUMER_GROUP, [ORDERS_CREATED]
+            self._bootstrap_servers,
+            CONSUMER_GROUP,
+            [ORDERS_CREATED, INVENTORY_RELEASE],
         )
         handler = OrderCreatedHandler(SessionLocal, producer)
         try:

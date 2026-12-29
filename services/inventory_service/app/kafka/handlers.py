@@ -3,11 +3,15 @@ from typing import Protocol
 
 from sqlalchemy.orm import Session
 
-from app.services.reservation_service import reserve_for_order
+from app.services.reservation_service import release_for_order, reserve_for_order
 from shared.events.envelope import EventEnvelope
-from shared.events.payloads import OrderCreatedPayload, parse_payload
+from shared.events.payloads import (
+    InventoryReleasePayload,
+    OrderCreatedPayload,
+    parse_payload,
+)
 from shared.events.producer import DeliveryInfo
-from shared.events.topics import ORDERS_CREATED
+from shared.events.topics import INVENTORY_RELEASE, ORDERS_CREATED
 
 
 class Publisher(Protocol):
@@ -23,6 +27,12 @@ class OrderCreatedHandler:
         self._publisher = publisher
 
     def __call__(self, event: EventEnvelope) -> None:
+        if event.event_type == INVENTORY_RELEASE:
+            release = parse_payload(event, INVENTORY_RELEASE, InventoryReleasePayload)
+            with self._session_factory() as db:
+                release_for_order(db, release.order_id)
+            return
+
         order = parse_payload(event, ORDERS_CREATED, OrderCreatedPayload)
 
         with self._session_factory() as db:

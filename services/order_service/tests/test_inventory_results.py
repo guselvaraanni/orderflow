@@ -8,9 +8,23 @@ from shared.events.envelope import EventEnvelope, InvalidEventError
 from tests.client import ApiClient
 
 
+class FakePublisher:
+    def __init__(self) -> None:
+        self.published: list[EventEnvelope] = []
+
+    def publish(self, topic: str, event: EventEnvelope, key: str | int):
+        self.published.append(event)
+        return None
+
+
 @pytest.fixture
-def handler() -> OrderResultHandler:
-    return OrderResultHandler(SessionLocal)
+def publisher() -> FakePublisher:
+    return FakePublisher()
+
+
+@pytest.fixture
+def handler(publisher: FakePublisher) -> OrderResultHandler:
+    return OrderResultHandler(SessionLocal, publisher)
 
 
 def reserved(order_id: int) -> EventEnvelope:

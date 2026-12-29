@@ -6,12 +6,22 @@ from app.models import Order
 from app.services.order_service import OrderNotFoundError
 from shared.events.envelope import EventEnvelope, InvalidEventError
 from tests.client import ApiClient
-from tests.test_inventory_results import create_order, rejected, reserved
+from tests.test_inventory_results import (
+    FakePublisher,
+    create_order,
+    rejected,
+    reserved,
+)
 
 
 @pytest.fixture
-def handler() -> OrderResultHandler:
-    return OrderResultHandler(SessionLocal)
+def publisher() -> FakePublisher:
+    return FakePublisher()
+
+
+@pytest.fixture
+def handler(publisher: FakePublisher) -> OrderResultHandler:
+    return OrderResultHandler(SessionLocal, publisher)
 
 
 def completed(order_id: int) -> EventEnvelope:
@@ -59,7 +69,11 @@ def test_completed_payment_confirms_reserved_order(
 
 
 def test_failed_payment_cancels_reserved_order(
-    client: ApiClient, db, order_payload: dict, handler: OrderResultHandler
+    client: ApiClient,
+    db,
+    order_payload: dict,
+    handler: OrderResultHandler,
+    publisher: FakePublisher,
 ) -> None:
     order_id = create_order(client, order_payload)
     handler(reserved(order_id))
@@ -67,6 +81,11 @@ def test_failed_payment_cancels_reserved_order(
     handler(failed(order_id))
 
     assert status_of(db, order_id) == "CANCELLED"
+    assert [event.event_type for event in publisher.published] == ["inventory.release"]
+    assert publisher.published[0].payload == {
+        "order_id": order_id,
+        "reason": "simulated_decline",
+    }
 
 
 def test_payment_before_inventory_result_still_confirms(
@@ -91,13 +110,18 @@ def test_duplicate_completed_event_is_ignored(
 
 
 def test_failed_payment_does_not_undo_confirmation(
-    client: ApiClient, db, order_payload: dict, handler: OrderResultHandler
+    client: ApiClient,
+    db,
+    order_payload: dict,
+    handler: OrderResultHandler,
+    publisher: FakePublisher,
 ) -> None:
     order_id = create_order(client, order_payload)
     handler(completed(order_id))
     handler(failed(order_id))
 
     assert status_of(db, order_id) == "CONFIRMED"
+    assert publisher.published == []
 
 
 def test_completed_payment_does_not_reopen_cancelled_order(

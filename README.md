@@ -2,7 +2,7 @@
 
 OrderFlow is a learning project for distributed backend engineering with FastAPI, PostgreSQL, and Apache Kafka.
 
-**Current status:** Phase 5.2 complete. The Order Service consumes inventory and simulated payment results. A successful payment confirms the order, and a failed payment cancels it. Releasing reserved stock after a failed payment is Phase 5.3.
+**Current status:** Phase 5.3 complete. A failed simulated payment cancels the order and publishes `inventory.release`, and the Inventory Service returns the reserved stock. Final order events and notifications are the next steps.
 
 ## What this project teaches
 
@@ -210,7 +210,7 @@ uvicorn app.main:app --reload --port 8000
 
 Interactive API docs: http://127.0.0.1:8000/docs
 
-Add `ORDER_CONSUMER_ENABLED=true` to `.env`, then start Kafka and run `python -m scripts.create_topics` before creating orders. The Order Service background consumer reads inventory and payment results and updates the order status. `payments.completed` moves the order to `CONFIRMED`, and `payments.failed` moves it to `CANCELLED`.
+Add `ORDER_CONSUMER_ENABLED=true` to `.env`, then start Kafka and run `python -m scripts.create_topics` before creating orders. The Order Service background consumer reads inventory and payment results and updates the order status. `payments.completed` moves the order to `CONFIRMED`, and `payments.failed` moves it to `CANCELLED` and publishes `inventory.release`.
 
 ## Run the Inventory Service
 
@@ -233,6 +233,7 @@ The service starts a background consumer in the `inventory-service` group. When 
 3. If this order was already processed, it reuses the stored decision.
 4. If every item is in stock, it moves the quantities from available to reserved. Otherwise it reserves nothing and records a rejection.
 5. It commits the database transaction, publishes `inventory.reserved` or `inventory.rejected`, and then commits the Kafka offset.
+6. An `inventory.release` event returns reserved stock to the available quantity. A repeated release does not return the stock twice.
 
 To watch the result events:
 
@@ -525,10 +526,10 @@ Each service's tests use the PostgreSQL database in `TEST_DATABASE_URL`, apply t
 - Failed or invalid messages stop the consumer, and that service's `/health` then returns `503`. Retries and dead-letter topics come in Phase 6.
 - A redelivered event republishes its stored result with a new `event_id`, so later consumers must tolerate duplicates.
 - A rejection in which none of the products exists leaves no stored row. If such an event is redelivered after those product IDs are created, it is evaluated again.
-- Releasing reserved stock is added in Phase 5.
+- Notification records are added in Phase 5.5.
 - The client supplies `unit_price`. In a production system the price would come from a trusted catalog.
 - There is no authentication.
 
 ## Next step
 
-Phase 5.3 releases reserved stock after a failed payment.
+Phase 5.4 publishes `orders.confirmed` and `orders.cancelled` after the order reaches a final status.
