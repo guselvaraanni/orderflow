@@ -2,7 +2,7 @@
 
 OrderFlow is a learning project for distributed backend engineering with FastAPI, PostgreSQL, and Apache Kafka.
 
-**Current status:** Phase 6 complete. Consumers retry transient failures, copy poison messages to dead-letter topics, and ignore a redelivered `event_id` through `processed_events`.
+**Current status:** Phase 7.1 complete. Creating an order also stores its `orders.created` event in `outbox_events` in the same database transaction.
 
 ## What this project teaches
 
@@ -120,7 +120,7 @@ cd services\order_service
 alembic upgrade head
 ```
 
-This creates the `order_service` schema, the `orders`, `order_items`, and `processed_events` tables, and an `alembic_version` table inside that same schema. If the Order Service was migrated before Phase 6.4, run `alembic upgrade head` again.
+This creates the `order_service` schema, the `orders`, `order_items`, `processed_events`, and `outbox_events` tables, and an `alembic_version` table inside that same schema. If the Order Service was migrated before Phase 7.1, run `alembic upgrade head` again.
 
 ## Run Kafka locally
 
@@ -545,8 +545,9 @@ Tables live in the `order_service` PostgreSQL schema.
 - `orders`: identity primary key `id`, `customer_id`, `status`, `total_amount`, `created_at`, `updated_at`. Indexed on `(customer_id, id)` and `status`. A check constraint limits `status` to `PENDING`, `INVENTORY_RESERVED`, `CONFIRMED`, or `CANCELLED`.
 - `order_items`: identity primary key `id`, foreign key `order_id` to `orders.id` with cascade delete, and a unique `(order_id, product_id)` pair. `product_id` is a plain value because products belong to the Inventory Service.
 - `processed_events`: `event_id` primary key, `event_type`, and `processed_at`. The Order Service writes this row in the same transaction as the status change. A redelivery of that `event_id` does not update the order again. If the first delivery committed and then crashed before publishing, the redelivery can still republish from the stored order status.
+- `outbox_events`: identity primary key `id`, unique `event_id`, `event_type`, `message_key`, JSON `payload`, `created_at`, and nullable `published_at`. Creating an order inserts the `orders.created` envelope here in the same transaction as the order.
 
-The order and its items are inserted in one database transaction.
+The order, its items, and the outbox event are inserted in one database transaction. Phase 7.1 still publishes `orders.created` immediately after that commit. If publishing fails, the outbox row stays unpublished.
 
 ## Inventory Service data model
 
@@ -616,7 +617,7 @@ Each service's tests use the PostgreSQL database in `TEST_DATABASE_URL`, apply t
 
 ## Current limitations
 
-- The Order Service publishes after committing the order. If that publish fails or the process crashes first, the order stays saved as `PENDING` without an event. Phase 7 addresses this with a transactional outbox.
+- Creating an order stores `orders.created` in the outbox, but the request still publishes immediately afterwards. A background publisher for unpublished rows comes in Phase 7.2. Result events such as `orders.confirmed` are still published after their status commit.
 - If a dead-letter publish fails, the consumer still stops and that service's `/health` returns `503`. The original offset stays uncommitted so the poison message is not lost.
 - A redelivered event can still republish a stored result with a new `event_id`, so later consumers must tolerate duplicates.
 - A rejection in which none of the products exists still leaves no reservation row. The Inventory Service now records that `event_id`, so a later redelivery republishes `unknown_product` instead of evaluating the order again.
@@ -626,4 +627,4 @@ Each service's tests use the PostgreSQL database in `TEST_DATABASE_URL`, apply t
 
 ## Next step
 
-Phase 7 adds a transactional outbox so a saved order cannot lose its `orders.created` event.
+Phase 7.2 adds a publisher that sends unpublished outbox rows to Kafka. Later Phase 7 work moves the create-order request and the Order Service result events onto that path.

@@ -6,8 +6,10 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from app.models import Order, OrderItem, OrderStatus, ProcessedEvent
+from app.kafka.publisher import build_order_created
+from app.models import Order, OrderItem, OrderStatus, OutboxEvent, ProcessedEvent
 from app.schemas.order import OrderCreate
+from shared.events.topics import ORDERS_CREATED
 
 logger = logging.getLogger(__name__)
 
@@ -37,9 +39,20 @@ def create_order(db: Session, data: OrderCreate) -> Order:
         ],
     )
 
-    # The order and all of its items are written in one transaction.
+    # The order, its items, and the outbox event are written in one transaction.
+    # A crash after this commit still leaves the event in the database.
     try:
         db.add(order)
+        db.flush()
+        event = build_order_created(order)
+        db.add(
+            OutboxEvent(
+                event_id=event.event_id,
+                event_type=ORDERS_CREATED,
+                message_key=str(order.id),
+                payload=event.model_dump(mode="json"),
+            )
+        )
         db.commit()
     except SQLAlchemyError:
         db.rollback()

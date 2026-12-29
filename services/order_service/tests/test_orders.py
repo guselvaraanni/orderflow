@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.main import app
-from app.models import Order, OrderItem
+from app.models import Order, OrderItem, OutboxEvent
 from app.schemas.order import OrderCreate, OrderItemCreate
 from app.services import order_service
 from shared.events.producer import PublishError
@@ -200,7 +200,7 @@ class UnavailableSession:
     def _fail(self, *args, **kwargs):
         raise OperationalError("SELECT 1", {}, Exception("connection refused"))
 
-    execute = scalars = scalar = get = commit = _fail
+    execute = scalars = scalar = get = commit = flush = _fail
 
     def add(self, instance) -> None:
         pass
@@ -234,7 +234,7 @@ def test_create_order_reports_unavailable_database(
 
 
 def test_create_order_publishes_orders_created(
-    client: ApiClient, order_payload: dict, publisher
+    client: ApiClient, db: Session, order_payload: dict, publisher
 ) -> None:
     body = create(client, order_payload)
 
@@ -251,12 +251,21 @@ def test_create_order_publishes_orders_created(
             {"product_id": 9, "quantity": 1, "unit_price": "10.00"},
         ],
     }
+    outbox = db.scalar(
+        select(OutboxEvent).where(OutboxEvent.message_key == str(body["id"]))
+    )
+    assert outbox is not None
+    assert outbox.event_id == event.event_id
+    assert outbox.published_at is not None
 
 
-def test_invalid_order_is_not_published(client: ApiClient, publisher) -> None:
+def test_invalid_order_is_not_published(
+    client: ApiClient, db: Session, publisher
+) -> None:
     client.post("/api/v1/orders", json={})
 
     assert publisher.published == []
+    assert db.scalar(select(func.count()).select_from(OutboxEvent)) == 0
 
 
 def test_publish_failure_reports_saved_order(
@@ -269,3 +278,9 @@ def test_publish_failure_reports_saved_order(
     assert response.status_code == 503
     order_id = response.json()["order_id"]
     assert db.get(Order, order_id).status == "PENDING"
+    outbox = db.scalar(
+        select(OutboxEvent).where(OutboxEvent.message_key == str(order_id))
+    )
+    assert outbox is not None
+    assert outbox.event_type == "orders.created"
+    assert outbox.published_at is None

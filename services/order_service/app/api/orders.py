@@ -28,7 +28,7 @@ def create_order(
 ) -> OrderResponse:
     order = order_service.create_order(db, payload)
     response = OrderResponse.model_validate(order)
-    publish_order_created(publisher, order)
+    publish_order_created(publisher, db, order)
     return response
 
 

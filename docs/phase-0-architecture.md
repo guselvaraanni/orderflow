@@ -252,7 +252,7 @@ Until the transactional outbox exists, Order Service will:
 1. Commit the order row.
 2. Publish `orders.created` to Kafka.
 
-If the process crashes between those steps, the order exists and no event is published. Inventory never starts. Phase 7 stores the event in `outbox_events` in the same database transaction as the order, then a publisher sends it later.
+If the process crashes between those steps, the order exists and no event is published. Inventory never starts. Phase 7 stores the event in `outbox_events` in the same database transaction as the order, then a publisher sends it later. Phase 7.1 adds that table and writes `orders.created` with the order.
 
 Phase 0 through Phase 6 intentionally use the simpler publish-after-commit path so the Kafka workflow can be understood first.
 

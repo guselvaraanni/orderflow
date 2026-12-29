@@ -1,9 +1,13 @@
 import logging
+from datetime import UTC, datetime
 from threading import Lock
 from typing import Protocol
 
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
 from app.config import get_settings
-from app.models import Order
+from app.models import Order, OutboxEvent
 from shared.events.envelope import EventEnvelope
 from shared.events.payloads import OrderCreatedPayload, OrderItemPayload, build_event
 from shared.events.producer import DeliveryInfo, EventProducer, PublishError
@@ -67,12 +71,24 @@ def build_order_created(order: Order) -> EventEnvelope:
     )
 
 
-def publish_order_created(publisher: Publisher, order: Order) -> None:
-    # Called after the database commit. A crash between the two loses the
-    # event; the transactional outbox in Phase 7 addresses that.
-    event = build_order_created(order)
+def publish_order_created(publisher: Publisher, db: Session, order: Order) -> None:
+    # The event was stored with the order. Publishing still happens here in
+    # Phase 7.1. A later publisher will send any row left unpublished.
+    row = db.scalar(
+        select(OutboxEvent).where(
+            OutboxEvent.event_type == ORDERS_CREATED,
+            OutboxEvent.message_key == str(order.id),
+        )
+    )
+    if row is None:
+        raise OrderPublishError(order.id)
+
+    event = EventEnvelope.model_validate(row.payload)
     try:
         publisher.publish(ORDERS_CREATED, event, key=order.id)
     except PublishError as exc:
         logger.error("Could not publish order id=%s: %s", order.id, exc)
         raise OrderPublishError(order.id) from exc
+
+    row.published_at = datetime.now(UTC)
+    db.commit()
