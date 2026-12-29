@@ -7,7 +7,7 @@ from sqlalchemy import func, select
 from app.config import SimulationMode, SimulationSettings, get_simulation_settings
 from app.database import SessionLocal
 from app.kafka.handlers import InventoryReservedHandler
-from app.models import Payment
+from app.models import Payment, ProcessedEvent
 from app.services.simulator import PaymentSimulator
 from shared.events.envelope import EventEnvelope, InvalidEventError
 from shared.events.producer import DeliveryInfo, PublishError
@@ -117,6 +117,9 @@ def test_duplicate_event_reuses_first_result(db, publisher) -> None:
     first, second = publisher.events
     assert second.event_type == "payments.failed"
     assert first.payload == second.payload
+    stored = db.get(ProcessedEvent, event.event_id)
+    assert stored is not None
+    assert stored.event_type == "inventory.reserved"
 
 
 def test_redelivery_after_publish_failure(db, publisher) -> None:

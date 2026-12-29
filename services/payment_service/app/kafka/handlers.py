@@ -31,7 +31,13 @@ class InventoryReservedHandler:
         reservation = parse_payload(event, INVENTORY_RESERVED, InventoryReservedPayload)
 
         with self._session_factory() as db:
-            result = process_payment(db, reservation, self._simulator)
+            result = process_payment(
+                db,
+                reservation,
+                self._simulator,
+                event.event_id,
+                event.event_type,
+            )
 
         # If publishing fails, redelivery resends the stored payment result.
         self._publisher.publish(result.event_type, result, key=reservation.order_id)

@@ -1,11 +1,12 @@
 import logging
 from decimal import Decimal
+from uuid import UUID
 
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.models import Payment, PaymentStatus
+from app.models import Payment, PaymentStatus, ProcessedEvent
 from app.services.simulator import PaymentSimulator
 from shared.events.envelope import EventEnvelope
 from shared.events.payloads import (
@@ -55,12 +56,26 @@ def list_payments(
 
 
 def process_payment(
-    db: Session, reservation: InventoryReservedPayload, simulator: PaymentSimulator
+    db: Session,
+    reservation: InventoryReservedPayload,
+    simulator: PaymentSimulator,
+    event_id: UUID,
+    event_type: str,
 ) -> EventEnvelope:
     """Record one simulated payment per order and return its result event."""
     try:
+        if _already_processed(db, event_id):
+            existing = get_payment(db, reservation.order_id)
+            logger.info(
+                "Order id=%s ignoring redelivered event_id=%s",
+                reservation.order_id,
+                event_id,
+            )
+            return build_result(existing)
+
         existing = _find_payment(db, reservation.order_id)
         if existing is not None:
+            _record_processed(db, event_id, event_type)
             db.commit()
             logger.info(
                 "Order id=%s already has a payment; reusing it", reservation.order_id
@@ -77,14 +92,16 @@ def process_payment(
             failure_reason=reason,
         )
         db.add(payment)
+        _record_processed(db, event_id, event_type)
         db.commit()
     except IntegrityError:
         db.rollback()
-        # A concurrent worker recorded this order's payment first.
         existing = _find_payment(db, reservation.order_id)
-        db.commit()
         if existing is None:
             raise
+        if not _already_processed(db, event_id):
+            _record_processed(db, event_id, event_type)
+            db.commit()
         logger.info("Concurrent payment found for order id=%s", reservation.order_id)
         return build_result(existing)
     except Exception:
@@ -98,6 +115,14 @@ def process_payment(
         payment.status,
     )
     return build_result(payment)
+
+
+def _already_processed(db: Session, event_id: UUID) -> bool:
+    return db.get(ProcessedEvent, event_id) is not None
+
+
+def _record_processed(db: Session, event_id: UUID, event_type: str) -> None:
+    db.add(ProcessedEvent(event_id=event_id, event_type=event_type))
 
 
 def build_result(payment: Payment) -> EventEnvelope:
