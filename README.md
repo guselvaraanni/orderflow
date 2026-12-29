@@ -2,7 +2,7 @@
 
 OrderFlow is a learning project for distributed backend engineering with FastAPI, PostgreSQL, and Apache Kafka.
 
-**Current status:** Phase 5.5 complete. The Notification Service records confirmed and cancelled orders. A full lifecycle check across the running services is Phase 5.6.
+**Current status:** Phase 5.6 complete. A successful order is confirmed, an order with too little stock is cancelled, and a failed simulated payment cancels the order and releases the reserved stock.
 
 ## What this project teaches
 
@@ -61,6 +61,7 @@ orderflow/
         check_kafka.py
         create_topics.py
         demo_events.py
+        check_lifecycle.py
     tests/                   Kafka unit and integration tests
     pytest.ini
     requirements.txt
@@ -543,6 +544,33 @@ Tables live in the `inventory_service` PostgreSQL schema.
 
 `payment_service.payments` has an identity primary key `id`, a unique `order_id`, and indexes on `customer_id` and `status`. Check constraints require a positive amount, a `COMPLETED` or `FAILED` status, and a `failure_reason` only on failed payments.
 
+## Check the full order lifecycle
+
+Start Kafka, apply each service's migrations, and run the four services. Each `/health` response should report `consumer` as `running`. Ports 8000 to 8003 are the defaults. If another application already uses those ports, start OrderFlow on free ports and point the check at them:
+
+```powershell
+$env:ORDER_SERVICE_URL = "http://127.0.0.1:8100"
+$env:INVENTORY_SERVICE_URL = "http://127.0.0.1:8101"
+$env:PAYMENT_SERVICE_URL = "http://127.0.0.1:8102"
+$env:NOTIFICATION_SERVICE_URL = "http://127.0.0.1:8103"
+```
+
+With the Payment Service in `success` mode:
+
+```powershell
+python -m scripts.check_lifecycle
+```
+
+That check creates a product, places an order, and waits until the order is `CONFIRMED`, stock is reserved, payment is `COMPLETED`, and a confirmation notification is stored. It then places an order larger than the remaining stock and checks that the order is `CANCELLED` without a payment.
+
+To check compensation, restart the Payment Service with `$env:PAYMENT_SIMULATION_MODE = "failure"` and run:
+
+```powershell
+python -m scripts.check_lifecycle --payment-failure
+```
+
+That order should become `CANCELLED`, the payment should be `FAILED`, the reserved stock should return, and the notification reason should be `simulated_decline`.
+
 ## Tests
 
 Kafka tests, from the repository root:
@@ -573,4 +601,4 @@ Each service's tests use the PostgreSQL database in `TEST_DATABASE_URL`, apply t
 
 ## Next step
 
-Phase 5.6 checks the full order lifecycle across the running services.
+Phase 6 adds retries, dead-letter topics, and processed-event tracking.
