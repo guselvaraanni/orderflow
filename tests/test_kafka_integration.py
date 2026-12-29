@@ -13,8 +13,9 @@ from shared.events.connection import (
     get_cluster_metadata,
 )
 from shared.events.consumer import EventConsumer
-from shared.events.envelope import EventEnvelope
+from shared.events.envelope import EventEnvelope, deserialize_event
 from shared.events.producer import EventProducer
+from shared.events.topics import dead_letter_topic
 
 pytestmark = pytest.mark.integration
 
@@ -85,7 +86,7 @@ def test_failed_event_is_redelivered_and_committed_once_handled(
         if received.event_id == event.event_id:
             raise RuntimeError("simulated processing failure")
 
-    first = EventConsumer(broker, group, [topic])
+    first = EventConsumer(broker, group, [topic], backoff_seconds=0)
     try:
         with pytest.raises(RuntimeError):
             while consume_one(first, fail_on_event):
@@ -109,3 +110,56 @@ def test_failed_event_is_redelivered_and_committed_once_handled(
     finally:
         third.close()
         delete_consumer_group(broker, group)
+
+
+def test_failed_event_is_published_to_dead_letter_topic(
+    broker: str, producer: EventProducer
+) -> None:
+    topic = f"orderflow.test.{uuid4().hex[:8]}"
+    dlq = dead_letter_topic(topic)
+    assert create_topics(broker, [topic, dlq], partitions=1) == [topic, dlq]
+    event = make_event(3003)
+    producer.publish(topic, event, key=3003)
+    group = f"test-{uuid4().hex[:8]}"
+    dlq_group = f"dlq-{uuid4().hex[:8]}"
+    consumer = EventConsumer(
+        broker, group, [topic], backoff_seconds=0, dead_letter_producer=producer
+    )
+
+    def fail(_: EventEnvelope) -> None:
+        raise RuntimeError("simulated processing failure")
+
+    try:
+        with pytest.raises(RuntimeError, match="simulated processing failure"):
+            assert consume_one(consumer, fail)
+    finally:
+        consumer.close()
+
+    replay_group = f"replay-{uuid4().hex[:8]}"
+    seen: list[EventEnvelope] = []
+    replayed: list[EventEnvelope] = []
+    dlq_consumer = EventConsumer(broker, dlq_group, [dlq], backoff_seconds=0)
+    replay = EventConsumer(broker, replay_group, [topic], backoff_seconds=0)
+    try:
+        assert consume_one(dlq_consumer, seen.append)
+        dead_letter = seen[0]
+        assert dead_letter.event_type == dlq
+        assert dead_letter.payload["consumer_group"] == group
+        assert dead_letter.payload["retry_count"] == 3
+        assert dead_letter.payload["original_event"]["event_id"] == str(event.event_id)
+        restored = deserialize_event(
+            dead_letter.payload["original_value"].encode("utf-8")
+        )
+        assert restored.event_id == event.event_id
+
+        # Phase 6.2 still leaves the original offset uncommitted.
+        assert consume_one(replay, replayed.append)
+        assert replayed[0].event_id == event.event_id
+    finally:
+        dlq_consumer.close()
+        replay.close()
+        delete_consumer_group(broker, group)
+        delete_consumer_group(broker, dlq_group)
+        delete_consumer_group(broker, replay_group)
+        delete_topic(broker, topic)
+        delete_topic(broker, dlq)

@@ -11,7 +11,7 @@ from shared.events.connection import (
 )
 from shared.events.consumer import EventConsumer
 from shared.events.envelope import EventEnvelope, InvalidEventError, serialize_event
-from shared.events.producer import EventProducer, PublishError
+from shared.events.producer import DeliveryInfo, EventProducer, PublishError
 
 UNREACHABLE = "127.0.0.1:1"
 
@@ -27,6 +27,7 @@ def make_message(value: bytes | None, error: KafkaError | None = None) -> MagicM
     message.topic.return_value = "orders.created"
     message.partition.return_value = 0
     message.offset.return_value = 5
+    message.key.return_value = b"1001"
     return message
 
 
@@ -150,6 +151,92 @@ def test_invalid_message_does_not_commit(
     handler.assert_not_called()
     raw_consumer.commit.assert_not_called()
     raw_consumer.poll.assert_called_once()
+
+
+def test_failed_handler_is_copied_to_dead_letter_topic(
+    raw_consumer: MagicMock,
+) -> None:
+    event = make_event()
+    raw_consumer.poll.return_value = make_message(serialize_event(event))
+    producer = MagicMock()
+    producer.publish.return_value = DeliveryInfo("orders.created.dlq", 0, 0)
+    consumer = EventConsumer(
+        "localhost:9092",
+        "test-group",
+        ["orders.created"],
+        raw_consumer,
+        backoff_seconds=0,
+        dead_letter_producer=producer,
+    )
+
+    def handler(_: EventEnvelope) -> None:
+        raise RuntimeError("database write failed")
+
+    with pytest.raises(RuntimeError, match="database write failed"):
+        consumer.poll_once(handler)
+
+    producer.publish.assert_called_once()
+    topic, dead_letter, key = (
+        producer.publish.call_args.args[0],
+        producer.publish.call_args.args[1],
+        producer.publish.call_args.kwargs["key"],
+    )
+    assert topic == "orders.created.dlq"
+    assert key == "1001"
+    assert dead_letter.event_type == "orders.created.dlq"
+    assert dead_letter.payload["consumer_group"] == "test-group"
+    assert dead_letter.payload["retry_count"] == 3
+    assert dead_letter.payload["failure_reason"] == "database write failed"
+    assert dead_letter.payload["original_event"]["event_id"] == str(event.event_id)
+    raw_consumer.commit.assert_not_called()
+
+
+def test_invalid_message_is_copied_to_dead_letter_topic(
+    raw_consumer: MagicMock,
+) -> None:
+    raw_consumer.poll.return_value = make_message(b"not json")
+    producer = MagicMock()
+    producer.publish.return_value = DeliveryInfo("orders.created.dlq", 0, 0)
+    consumer = EventConsumer(
+        "localhost:9092",
+        "test-group",
+        ["orders.created"],
+        raw_consumer,
+        backoff_seconds=0,
+        dead_letter_producer=producer,
+    )
+    handler = MagicMock()
+
+    with pytest.raises(InvalidEventError):
+        consumer.poll_once(handler)
+
+    handler.assert_not_called()
+    producer.publish.assert_called_once()
+    dead_letter = producer.publish.call_args.args[1]
+    assert dead_letter.payload["retry_count"] == 0
+    assert dead_letter.payload["original_event"] is None
+    assert dead_letter.payload["original_value"] == "not json"
+    raw_consumer.commit.assert_not_called()
+
+
+def test_successful_handler_does_not_publish_dead_letter(
+    raw_consumer: MagicMock,
+) -> None:
+    event = make_event()
+    raw_consumer.poll.return_value = make_message(serialize_event(event))
+    producer = MagicMock()
+    consumer = EventConsumer(
+        "localhost:9092",
+        "test-group",
+        ["orders.created"],
+        raw_consumer,
+        backoff_seconds=0,
+        dead_letter_producer=producer,
+    )
+
+    assert consumer.poll_once(lambda _: None) is True
+    producer.publish.assert_not_called()
+    raw_consumer.commit.assert_called_once()
 
 
 def test_empty_poll(consumer: EventConsumer, raw_consumer: MagicMock) -> None:

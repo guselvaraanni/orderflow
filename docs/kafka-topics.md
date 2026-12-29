@@ -34,7 +34,7 @@ Replication factor: **1** for a single local broker.
 
 Every field is required when an event is received. Consumers reject events that fail validation.
 
-The envelope is implemented in `shared/events/envelope.py`. Create the business topics with `python -m scripts.create_topics`.
+The envelope is implemented in `shared/events/envelope.py`. Create the business topics and dead-letter topics with `python -m scripts.create_topics`.
 
 ## Business topics
 
@@ -66,7 +66,9 @@ Each consumer group that processes a business topic gets a matching dead-letter 
 | `orders.confirmed.dlq` | Notification Service cannot process `orders.confirmed` after retries. |
 | `orders.cancelled.dlq` | Notification Service cannot process `orders.cancelled` after retries. |
 
-A dead-letter message should include the original envelope, the consumer group, the failure reason, and the retry count. Dead-letter topics are for inspection and later replay. They are not part of the happy path.
+A dead-letter message uses the same envelope as business events. `event_type` is the dead-letter topic name. The payload includes `consumer_group`, `retry_count`, `failure_reason`, the original topic coordinates, the original envelope when it could be parsed, and the raw `original_value`. Dead-letter topics are for inspection and later replay. They are not part of the happy path.
+
+Create the business topics and their dead-letter topics with `python -m scripts.create_topics`.
 
 ## Consumer groups
 
@@ -90,8 +92,8 @@ If the offset were committed first, a crash could skip the business work forever
 ## Retry policy (Phase 6)
 
 - Transient failures (database unavailable, broker timeout): retry with backoff, default **3** attempts. Phase 6.1 implements these retries in `shared/events/consumer.py`.
-- Permanent failures (invalid JSON, missing required fields, unknown event version): do not retry. Sending them to the dead-letter topic comes in Phase 6.2.
-- After the retry limit: publish to the dead-letter topic, then commit the original offset so the consumer can move forward. Until Phase 6.2, the consumer still stops and leaves the offset uncommitted.
+- Permanent failures (invalid JSON, missing required fields, unknown event version): do not retry. Phase 6.2 copies them to the dead-letter topic.
+- After the retry limit: Phase 6.2 publishes the failed message to the dead-letter topic. The original offset stays uncommitted and the consumer still stops. Phase 6.3 commits that offset so the consumer can move forward.
 
 There is no infinite retry loop.
 

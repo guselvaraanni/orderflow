@@ -20,3 +20,14 @@ BUSINESS_TOPICS: tuple[str, ...] = (
 
 DEFAULT_PARTITIONS = 3
 DEFAULT_REPLICATION_FACTOR = 1
+
+
+def dead_letter_topic(topic: str) -> str:
+    """Return the dead-letter topic for one business topic."""
+    return f"{topic}.dlq"
+
+
+DEAD_LETTER_TOPICS: tuple[str, ...] = tuple(
+    dead_letter_topic(topic) for topic in BUSINESS_TOPICS
+)
+ALL_TOPICS: tuple[str, ...] = BUSINESS_TOPICS + DEAD_LETTER_TOPICS

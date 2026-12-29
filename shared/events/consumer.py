@@ -6,7 +6,9 @@ from typing import Any
 from confluent_kafka import Consumer, KafkaError, KafkaException
 
 from shared.events.connection import base_config
-from shared.events.envelope import EventEnvelope, deserialize_event
+from shared.events.dead_letter import publish_dead_letter
+from shared.events.envelope import EventEnvelope, InvalidEventError, deserialize_event
+from shared.events.producer import EventProducer
 
 logger = logging.getLogger(__name__)
 
@@ -27,6 +29,7 @@ class EventConsumer:
         max_attempts: int = DEFAULT_MAX_ATTEMPTS,
         backoff_seconds: float = DEFAULT_BACKOFF_SECONDS,
         sleeper: Sleeper | None = None,
+        dead_letter_producer: EventProducer | None = None,
     ) -> None:
         if max_attempts < 1:
             raise ValueError("max_attempts must be at least 1")
@@ -37,6 +40,7 @@ class EventConsumer:
         self.max_attempts = max_attempts
         self.backoff_seconds = backoff_seconds
         self._sleeper = sleeper or time.sleep
+        self._dead_letter_producer = dead_letter_producer
         config = {
             **base_config(bootstrap_servers),
             "group.id": group_id,
@@ -73,12 +77,32 @@ class EventConsumer:
             message.offset(),
         )
 
-        # Invalid JSON or a broken envelope cannot succeed on retry.
-        # Dead-letter topics for those permanent failures come in Phase 6.2.
-        event = deserialize_event(message.value())
-        self._handle_with_retries(handler, event, message)
+        try:
+            event = deserialize_event(message.value())
+        except InvalidEventError as exc:
+            # Invalid JSON or a broken envelope cannot succeed on retry.
+            self._publish_dead_letter(
+                message,
+                retry_count=0,
+                failure_reason=str(exc),
+                original_event=None,
+            )
+            raise
+
+        try:
+            self._handle_with_retries(handler, event, message)
+        except Exception as exc:
+            self._publish_dead_letter(
+                message,
+                retry_count=self.max_attempts,
+                failure_reason=str(exc),
+                original_event=event,
+            )
+            raise
+
         # If handling raises, the offset stays uncommitted and Kafka
-        # delivers this message again after a restart.
+        # delivers this message again after a restart. Phase 6.3 commits
+        # the offset after a successful dead-letter publish.
         self._consumer.commit(message=message, asynchronous=False)
         return True
 
@@ -115,6 +139,32 @@ class EventConsumer:
                 )
                 if delay:
                     self._sleeper(delay)
+
+    def _publish_dead_letter(
+        self,
+        message: Any,
+        *,
+        retry_count: int,
+        failure_reason: str,
+        original_event: EventEnvelope | None,
+    ) -> None:
+        if self._dead_letter_producer is None:
+            return
+        info = publish_dead_letter(
+            self._dead_letter_producer,
+            message,
+            consumer_group=self.group_id,
+            retry_count=retry_count,
+            failure_reason=failure_reason,
+            original_event=original_event,
+        )
+        logger.error(
+            "Published dead-letter event group=%s topic=%s partition=%s offset=%s",
+            self.group_id,
+            info.topic,
+            info.partition,
+            info.offset,
+        )
 
     def run(self, handler: EventHandler, timeout: float = 1.0) -> None:
         self._running = True

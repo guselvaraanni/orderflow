@@ -36,7 +36,10 @@ class PaymentWorker:
     def _run(self) -> None:
         producer = EventProducer(self._bootstrap_servers, client_id=CONSUMER_GROUP)
         consumer = EventConsumer(
-            self._bootstrap_servers, CONSUMER_GROUP, [INVENTORY_RESERVED]
+            self._bootstrap_servers,
+            CONSUMER_GROUP,
+            [INVENTORY_RESERVED],
+            dead_letter_producer=producer,
         )
         handler = InventoryReservedHandler(SessionLocal, producer, self._simulator)
         try:

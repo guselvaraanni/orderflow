@@ -5,6 +5,7 @@ from app.config import CONSUMER_GROUP
 from app.database import SessionLocal
 from app.kafka.handlers import FinalOrderHandler
 from shared.events.consumer import EventConsumer
+from shared.events.producer import EventProducer
 from shared.events.topics import ORDERS_CANCELLED, ORDERS_CONFIRMED
 
 logger = logging.getLogger(__name__)
@@ -33,10 +34,12 @@ class NotificationWorker:
         self._thread.join(timeout)
 
     def _run(self) -> None:
+        producer = EventProducer(self._bootstrap_servers, client_id=CONSUMER_GROUP)
         consumer = EventConsumer(
             self._bootstrap_servers,
             CONSUMER_GROUP,
             [ORDERS_CONFIRMED, ORDERS_CANCELLED],
+            dead_letter_producer=producer,
         )
         handler = FinalOrderHandler(SessionLocal)
         try:
@@ -47,3 +50,4 @@ class NotificationWorker:
             logger.exception("Notification consumer stopped after a failure")
         finally:
             consumer.close()
+            producer.close()

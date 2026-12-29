@@ -10,7 +10,7 @@ from shared.events.connection import (
     create_topics,
 )
 from shared.events.topics import (
-    BUSINESS_TOPICS,
+    ALL_TOPICS,
     DEFAULT_PARTITIONS,
     DEFAULT_REPLICATION_FACTOR,
 )
@@ -19,12 +19,12 @@ from shared.events.topics import (
 def main() -> int:
     servers = bootstrap_servers_from_env()
     try:
-        created = create_topics(servers, BUSINESS_TOPICS)
+        created = create_topics(servers, ALL_TOPICS)
     except (KafkaUnavailableError, KafkaException, TimeoutError) as exc:
         print(f"Could not create topics: {exc}", file=sys.stderr)
         return 1
 
-    for topic in BUSINESS_TOPICS:
+    for topic in ALL_TOPICS:
         state = "created" if topic in created else "exists "
         print(f"{state}  {topic}")
     print(

@@ -5,6 +5,7 @@ from app.database import SessionLocal
 from app.kafka.handlers import OrderResultHandler
 from app.kafka.publisher import get_publisher
 from shared.events.consumer import EventConsumer
+from shared.events.producer import EventProducer
 from shared.events.topics import (
     INVENTORY_REJECTED,
     INVENTORY_RESERVED,
@@ -37,6 +38,7 @@ class OrderWorker:
         self._thread.join(timeout)
 
     def _run(self) -> None:
+        producer = EventProducer(self._bootstrap_servers, client_id=CONSUMER_GROUP)
         consumer = EventConsumer(
             self._bootstrap_servers,
             CONSUMER_GROUP,
@@ -46,6 +48,7 @@ class OrderWorker:
                 PAYMENTS_COMPLETED,
                 PAYMENTS_FAILED,
             ],
+            dead_letter_producer=producer,
         )
         handler = OrderResultHandler(SessionLocal, get_publisher())
         try:
@@ -56,3 +59,4 @@ class OrderWorker:
             logger.exception("Order consumer stopped after a failure")
         finally:
             consumer.close()
+            producer.close()

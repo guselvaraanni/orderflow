@@ -37,15 +37,16 @@ class InventoryWorker:
             self._bootstrap_servers,
             CONSUMER_GROUP,
             [ORDERS_CREATED, INVENTORY_RELEASE],
+            dead_letter_producer=producer,
         )
         handler = OrderCreatedHandler(SessionLocal, producer)
         try:
             while not self._stop.is_set():
                 consumer.poll_once(handler)
         except Exception as exc:
-            # Stop instead of moving past a failed message. The consumer
-            # already retried transient handler failures. Dead-letter
-            # topics come in Phase 6.2.
+            # Stop instead of moving past a failed message. The poison
+            # message is copied to a dead-letter topic first. Phase 6.3
+            # commits the original offset so the consumer can continue.
             self.error = str(exc)
             logger.exception("Inventory consumer stopped after a failure")
         finally:

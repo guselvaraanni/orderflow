@@ -2,7 +2,7 @@
 
 OrderFlow is a learning project for distributed backend engineering with FastAPI, PostgreSQL, and Apache Kafka.
 
-**Current status:** Phase 6.1 complete. Consumers retry a failed handler up to 3 times with backoff. Invalid events are not retried. Dead-letter topics come next.
+**Current status:** Phase 6.2 complete. A poison message is copied to a dead-letter topic after retries are exhausted, or immediately when the event is invalid. The original offset is still uncommitted, so the consumer stops until Phase 6.3.
 
 ## What this project teaches
 
@@ -55,7 +55,7 @@ orderflow/
         payment_service/         Same layout as the Inventory Service
         notification_service/    Same layout as the Payment Service
     shared/
-        events/              Event envelope, payloads, topics, connection, producer, consumer
+        events/              Event envelope, payloads, topics, connection, producer, consumer, dead letter
         logging/             Logging setup
     scripts/
         check_kafka.py
@@ -185,7 +185,7 @@ python -m scripts.demo_events
 ```
 
 - `check_kafka` confirms that Python can reach the broker and exits with code 1 if it cannot.
-- `create_topics` creates the eight business topics with 3 partitions and a replication factor of 1. Running it again leaves existing topics alone.
+- `create_topics` creates the eight business topics and their eight `.dlq` topics with 3 partitions and a replication factor of 1. Running it again leaves existing topics alone.
 - `demo_events` publishes one `orders.created` test event and consumes it. It uses a temporary `orderflow.demo.*` topic and deletes that topic afterwards, so test data stays off the real topics.
 
 Inspect topics and consumer groups from inside the container:
@@ -202,9 +202,15 @@ docker exec orderflow-kafka /opt/kafka/bin/kafka-consumer-groups.sh --bootstrap-
 - `shared/events/producer.py` sends an event with a message key and waits for the broker to acknowledge it. It raises `PublishError` on failure.
 - `shared/events/consumer.py` reads an event, calls a handler, and commits the offset only after the handler succeeds.
 
-If the handler fails, the consumer retries it up to 3 times and waits longer after each failure: 0.5 seconds, then 1 second. The offset is committed only after a successful attempt. If every attempt fails, the error is raised and the offset stays uncommitted, so the event is delivered again after a restart.
+If the handler fails, the consumer retries it up to 3 times and waits longer after each failure: 0.5 seconds, then 1 second. The offset is committed only after a successful attempt.
 
-An invalid event is a permanent failure. Retrying it cannot make the JSON valid, so the consumer raises immediately and does not call the handler. Dead-letter topics, which will let the consumer move past a poison message, come in Phase 6.2.
+If every attempt fails, or if the event is invalid, the consumer publishes a copy to `<topic>.dlq` and then raises. The dead-letter payload records the consumer group, retry count, failure reason, and original message. The original offset stays uncommitted, so the service still stops. Phase 6.3 will commit that offset after the dead-letter publish so later orders are not blocked.
+
+Inspect a dead-letter topic:
+
+```powershell
+docker exec -it orderflow-kafka /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server localhost:9092 --topic orders.created.dlq --from-beginning
+```
 
 ## Run the Order Service
 
@@ -594,7 +600,7 @@ Each service's tests use the PostgreSQL database in `TEST_DATABASE_URL`, apply t
 ## Current limitations
 
 - The Order Service publishes after committing the order. If that publish fails or the process crashes first, the order stays saved as `PENDING` without an event. Phase 7 addresses this with a transactional outbox.
-- After 3 failed handler attempts, or after an invalid message, the consumer still stops and that service's `/health` returns `503`. Dead-letter topics come in Phase 6.2.
+- After a dead-letter publish, the original offset is still uncommitted and the consumer stops, so that service's `/health` returns `503`. Phase 6.3 commits the offset and lets the consumer continue. Restarting the service before then can publish the same poison message to the dead-letter topic again.
 - A redelivered event republishes its stored result with a new `event_id`, so later consumers must tolerate duplicates.
 - A rejection in which none of the products exists leaves no stored row. If such an event is redelivered after those product IDs are created, it is evaluated again.
 - Notifications are stored locally. No email or SMS provider is used.
@@ -603,4 +609,4 @@ Each service's tests use the PostgreSQL database in `TEST_DATABASE_URL`, apply t
 
 ## Next step
 
-Phase 6.2 adds dead-letter topics so a poison message can be stored and the consumer can continue. Later Phase 6 work adds processed-event tracking.
+Phase 6.3 commits the original offset after a dead-letter publish so one poison message no longer stops the consumer. Later Phase 6 work adds processed-event tracking.
