@@ -2,9 +2,14 @@ import logging
 from threading import Event, Thread
 
 from app.database import SessionLocal
-from app.kafka.handlers import InventoryResultHandler
+from app.kafka.handlers import OrderResultHandler
 from shared.events.consumer import EventConsumer
-from shared.events.topics import INVENTORY_REJECTED, INVENTORY_RESERVED
+from shared.events.topics import (
+    INVENTORY_REJECTED,
+    INVENTORY_RESERVED,
+    PAYMENTS_COMPLETED,
+    PAYMENTS_FAILED,
+)
 
 CONSUMER_GROUP = "order-service"
 logger = logging.getLogger(__name__)
@@ -34,9 +39,14 @@ class OrderWorker:
         consumer = EventConsumer(
             self._bootstrap_servers,
             CONSUMER_GROUP,
-            [INVENTORY_RESERVED, INVENTORY_REJECTED],
+            [
+                INVENTORY_RESERVED,
+                INVENTORY_REJECTED,
+                PAYMENTS_COMPLETED,
+                PAYMENTS_FAILED,
+            ],
         )
-        handler = InventoryResultHandler(SessionLocal)
+        handler = OrderResultHandler(SessionLocal)
         try:
             while not self._stop.is_set():
                 consumer.poll_once(handler)

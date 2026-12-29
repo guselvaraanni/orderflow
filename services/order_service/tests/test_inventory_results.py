@@ -1,7 +1,7 @@
 import pytest
 
 from app.database import SessionLocal
-from app.kafka.handlers import InventoryResultHandler
+from app.kafka.handlers import OrderResultHandler
 from app.models import Order
 from app.services.order_service import OrderNotFoundError
 from shared.events.envelope import EventEnvelope, InvalidEventError
@@ -9,8 +9,8 @@ from tests.client import ApiClient
 
 
 @pytest.fixture
-def handler() -> InventoryResultHandler:
-    return InventoryResultHandler(SessionLocal)
+def handler() -> OrderResultHandler:
+    return OrderResultHandler(SessionLocal)
 
 
 def reserved(order_id: int) -> EventEnvelope:
@@ -51,7 +51,7 @@ def create_order(client: ApiClient, order_payload: dict) -> int:
 
 
 def test_reserved_event_updates_status(
-    client: ApiClient, db, order_payload: dict, handler: InventoryResultHandler
+    client: ApiClient, db, order_payload: dict, handler: OrderResultHandler
 ) -> None:
     order_id = create_order(client, order_payload)
 
@@ -66,7 +66,7 @@ def test_reserved_event_updates_status(
 
 
 def test_rejected_event_cancels_order(
-    client: ApiClient, db, order_payload: dict, handler: InventoryResultHandler
+    client: ApiClient, db, order_payload: dict, handler: OrderResultHandler
 ) -> None:
     order_id = create_order(client, order_payload)
 
@@ -78,7 +78,7 @@ def test_rejected_event_cancels_order(
 
 
 def test_duplicate_reserved_event_is_ignored(
-    client: ApiClient, db, order_payload: dict, handler: InventoryResultHandler
+    client: ApiClient, db, order_payload: dict, handler: OrderResultHandler
 ) -> None:
     order_id = create_order(client, order_payload)
     handler(reserved(order_id))
@@ -90,7 +90,7 @@ def test_duplicate_reserved_event_is_ignored(
 
 
 def test_rejection_does_not_undo_a_reservation(
-    client: ApiClient, db, order_payload: dict, handler: InventoryResultHandler
+    client: ApiClient, db, order_payload: dict, handler: OrderResultHandler
 ) -> None:
     order_id = create_order(client, order_payload)
     handler(reserved(order_id))
@@ -102,14 +102,14 @@ def test_rejection_does_not_undo_a_reservation(
 
 
 def test_missing_order_raises(
-    handler: InventoryResultHandler,
+    handler: OrderResultHandler,
 ) -> None:
     with pytest.raises(OrderNotFoundError):
         handler(reserved(999))
 
 
 def test_invalid_inventory_event_is_rejected(
-    handler: InventoryResultHandler,
+    handler: OrderResultHandler,
 ) -> None:
     event = EventEnvelope(event_type="inventory.reserved", payload={"order_id": 1})
 

@@ -2,7 +2,7 @@
 
 OrderFlow is a learning project for distributed backend engineering with FastAPI, PostgreSQL, and Apache Kafka.
 
-**Current status:** Phase 5.1 complete. The Order Service now consumes inventory results and moves an order from `PENDING` to `INVENTORY_RESERVED` or `CANCELLED`. Payment results are handled in Phase 5.2.
+**Current status:** Phase 5.2 complete. The Order Service consumes inventory and simulated payment results. A successful payment confirms the order, and a failed payment cancels it. Releasing reserved stock after a failed payment is Phase 5.3.
 
 ## What this project teaches
 
@@ -210,7 +210,7 @@ uvicorn app.main:app --reload --port 8000
 
 Interactive API docs: http://127.0.0.1:8000/docs
 
-Add `ORDER_CONSUMER_ENABLED=true` to `.env`, then start Kafka and run `python -m scripts.create_topics` before creating orders. The Order Service background consumer reads `inventory.reserved` and `inventory.rejected` and updates the order status.
+Add `ORDER_CONSUMER_ENABLED=true` to `.env`, then start Kafka and run `python -m scripts.create_topics` before creating orders. The Order Service background consumer reads inventory and payment results and updates the order status. `payments.completed` moves the order to `CONFIRMED`, and `payments.failed` moves it to `CANCELLED`.
 
 ## Run the Inventory Service
 
@@ -355,7 +355,7 @@ Validation rules:
 {"order_id": 1, "status": "PENDING", "updated_at": "2026-12-29T05:03:08.648660Z"}
 ```
 
-After inventory reserves stock, this status becomes `INVENTORY_RESERVED`. If inventory rejects the order, the status becomes `CANCELLED`.
+After inventory reserves stock, this status becomes `INVENTORY_RESERVED`. A successful simulated payment then makes it `CONFIRMED`. If inventory rejects the order, or the simulated payment fails, the status becomes `CANCELLED`.
 
 ### Health
 
@@ -531,4 +531,4 @@ Each service's tests use the PostgreSQL database in `TEST_DATABASE_URL`, apply t
 
 ## Next step
 
-Phase 5.2 has the Order Service consume payment results and confirm or cancel the order.
+Phase 5.3 releases reserved stock after a failed payment.

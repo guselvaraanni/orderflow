@@ -116,6 +116,48 @@ def mark_inventory_rejected(db: Session, order_id: int, reason: str) -> Order:
     return order
 
 
+def mark_payment_completed(db: Session, order_id: int) -> Order:
+    order = _lock_order(db, order_id)
+    # Payment starts only after inventory reserved the stock. The payment
+    # event can still arrive before this service processes inventory.reserved.
+    if order.status in {
+        OrderStatus.PENDING.value,
+        OrderStatus.INVENTORY_RESERVED.value,
+    }:
+        order.status = OrderStatus.CONFIRMED.value
+        db.commit()
+        logger.info("Order id=%s status=CONFIRMED", order_id)
+    else:
+        db.commit()
+        logger.info(
+            "Order id=%s already %s; ignoring payments.completed",
+            order_id,
+            order.status,
+        )
+    return order
+
+
+def mark_payment_failed(db: Session, order_id: int, reason: str) -> Order:
+    order = _lock_order(db, order_id)
+    if order.status in {
+        OrderStatus.PENDING.value,
+        OrderStatus.INVENTORY_RESERVED.value,
+    }:
+        order.status = OrderStatus.CANCELLED.value
+        db.commit()
+        logger.info(
+            "Order id=%s cancelled after payment failure: %s", order_id, reason
+        )
+    else:
+        db.commit()
+        logger.info(
+            "Order id=%s already %s; ignoring payments.failed",
+            order_id,
+            order.status,
+        )
+    return order
+
+
 def _lock_order(db: Session, order_id: int) -> Order:
     order = db.scalar(select(Order).where(Order.id == order_id).with_for_update())
     if order is None:
