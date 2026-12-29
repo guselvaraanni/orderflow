@@ -2,7 +2,7 @@
 
 OrderFlow is a learning project for distributed backend engineering with FastAPI, PostgreSQL, and Apache Kafka.
 
-**Current status:** Phase 6.4 complete. The Order Service records each handled `event_id` in `processed_events` and ignores a redelivery of that same event.
+**Current status:** Phase 6.5 complete. The Inventory Service records each handled `event_id` in `processed_events` and reuses the stored reservation decision when that event is redelivered.
 
 ## What this project teaches
 
@@ -235,6 +235,8 @@ cd services\inventory_service
 alembic upgrade head
 uvicorn app.main:app --port 8001
 ```
+
+If the Inventory Service was migrated before Phase 6.5, run `alembic upgrade head` again so `processed_events` is created.
 
 Interactive API docs: http://127.0.0.1:8001/docs
 
@@ -548,6 +550,7 @@ Tables live in the `inventory_service` PostgreSQL schema.
 - `products`: identity primary key `id`, unique `sku`, `name`.
 - `inventory`: `product_id` is both the primary key and a foreign key to `products`. Check constraints keep `available_quantity` and `reserved_quantity` from going negative.
 - `inventory_reservations`: one row per product in an order's decision, with status `RESERVED`, `REJECTED`, or `RELEASED`. `(order_id, product_id)` is unique, so an order cannot reserve the same product twice. `product_id` references `products`; `order_id` is a plain value.
+- `processed_events`: `event_id` primary key, `event_type`, and `processed_at`. The Inventory Service writes this row in the same transaction as the reservation or release. A redelivery of that `event_id` does not change stock again. It can still republish the stored decision if the first publish failed.
 
 ## Payment Service data model
 
@@ -602,12 +605,12 @@ Each service's tests use the PostgreSQL database in `TEST_DATABASE_URL`, apply t
 
 - The Order Service publishes after committing the order. If that publish fails or the process crashes first, the order stays saved as `PENDING` without an event. Phase 7 addresses this with a transactional outbox.
 - If a dead-letter publish fails, the consumer still stops and that service's `/health` returns `503`. The original offset stays uncommitted so the poison message is not lost.
-- The Order Service ignores a redelivered `event_id`. Inventory, Payment, and Notification still rely on business keys, and a redelivered event can still republish a stored result with a new `event_id`.
-- A rejection in which none of the products exists leaves no stored row. If such an event is redelivered after those product IDs are created, it is evaluated again.
+- The Order and Inventory services ignore a redelivered `event_id` for business updates. Payment and Notification still rely on business keys, and a redelivered event can still republish a stored result with a new `event_id`.
+- A rejection in which none of the products exists still leaves no reservation row. The Inventory Service now records that `event_id`, so a later redelivery republishes `unknown_product` instead of evaluating the order again.
 - Notifications are stored locally. No email or SMS provider is used.
 - The client supplies `unit_price`. In a production system the price would come from a trusted catalog.
 - There is no authentication.
 
 ## Next step
 
-Phase 6.5 adds `processed_events` to the Inventory Service. Payment and Notification follow after that.
+Phase 6.6 adds `processed_events` to the Payment Service. Notification follows after that.

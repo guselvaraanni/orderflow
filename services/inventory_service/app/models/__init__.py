@@ -4,5 +4,12 @@ from app.models.inventory import (
     Product,
     ReservationStatus,
 )
+from app.models.processed_event import ProcessedEvent
 
-__all__ = ["Inventory", "InventoryReservation", "Product", "ReservationStatus"]
+__all__ = [
+    "Inventory",
+    "InventoryReservation",
+    "ProcessedEvent",
+    "Product",
+    "ReservationStatus",
+]

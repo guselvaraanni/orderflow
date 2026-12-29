@@ -30,13 +30,17 @@ class OrderCreatedHandler:
         if event.event_type == INVENTORY_RELEASE:
             release = parse_payload(event, INVENTORY_RELEASE, InventoryReleasePayload)
             with self._session_factory() as db:
-                release_for_order(db, release.order_id)
+                release_for_order(
+                    db, release.order_id, event.event_id, event.event_type
+                )
             return
 
         order = parse_payload(event, ORDERS_CREATED, OrderCreatedPayload)
 
         with self._session_factory() as db:
-            result = reserve_for_order(db, order)
+            result = reserve_for_order(
+                db, order, event.event_id, event.event_type
+            )
 
         # Publish after the database commit. If this fails, the offset is not
         # committed and the redelivered event republishes the stored decision.

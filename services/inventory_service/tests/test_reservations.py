@@ -6,7 +6,12 @@ from sqlalchemy.orm import Session
 
 from app.database import SessionLocal
 from app.kafka.handlers import OrderCreatedHandler
-from app.models import Inventory, InventoryReservation, ReservationStatus
+from app.models import (
+    Inventory,
+    InventoryReservation,
+    ProcessedEvent,
+    ReservationStatus,
+)
 from app.schemas.inventory import ProductCreate
 from app.services.product_service import add_stock, create_product
 from shared.events.envelope import EventEnvelope, InvalidEventError
@@ -125,6 +130,9 @@ def test_duplicate_event_reserves_once(db, handler, publisher) -> None:
     assert stock(a) == (6, 4)
     assert db.scalar(select(func.count()).select_from(InventoryReservation)) == 1
     assert publisher.events[0].payload == publisher.events[1].payload
+    stored = db.get(ProcessedEvent, event.event_id)
+    assert stored is not None
+    assert stored.event_type == "orders.created"
 
 
 def test_rejection_is_kept_after_restock(db, handler, publisher) -> None:

@@ -2,7 +2,7 @@ from sqlalchemy import select
 
 from app.database import SessionLocal
 from app.kafka.handlers import OrderCreatedHandler
-from app.models import InventoryReservation, ReservationStatus
+from app.models import InventoryReservation, ProcessedEvent, ReservationStatus
 from shared.events.envelope import EventEnvelope
 from tests.test_reservations import FakePublisher, add_product, order_event, stock
 
@@ -31,10 +31,14 @@ def test_duplicate_release_does_not_return_stock_twice(db) -> None:
     handler = OrderCreatedHandler(SessionLocal, FakePublisher())
     handler(order_event(1001, (product_id, 4)))
 
-    handler(release_event(1001))
-    handler(release_event(1001))
+    event = release_event(1001)
+    handler(event)
+    handler(event)
 
     assert stock(product_id) == (10, 0)
+    stored = db.get(ProcessedEvent, event.event_id)
+    assert stored is not None
+    assert stored.event_type == "inventory.release"
 
 
 def test_release_of_rejected_order_changes_nothing(db) -> None:

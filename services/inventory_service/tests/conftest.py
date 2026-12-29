@@ -57,8 +57,9 @@ def clean_tables() -> Iterator[None]:
     with engine.begin() as connection:
         connection.execute(
             text(
-                f"TRUNCATE {DB_SCHEMA}.products, {DB_SCHEMA}.inventory, "
-                f"{DB_SCHEMA}.inventory_reservations RESTART IDENTITY CASCADE"
+                f"TRUNCATE {DB_SCHEMA}.processed_events, {DB_SCHEMA}.products, "
+                f"{DB_SCHEMA}.inventory, {DB_SCHEMA}.inventory_reservations "
+                "RESTART IDENTITY CASCADE"
             )
         )
 
