@@ -2,7 +2,7 @@
 
 OrderFlow is a learning project for distributed backend engineering with FastAPI, PostgreSQL, and Apache Kafka.
 
-**Current status:** Phase 1 complete. The Order Service can create and retrieve orders stored in PostgreSQL. Every order stays `PENDING` because Kafka processing is added in later phases.
+**Current status:** Phase 1 complete. The Order Service can create and retrieve orders stored in PostgreSQL. Every order stays `PENDING` because Kafka processing is added in later phases. A separate endpoint checks whether the local Kafka broker is reachable.
 
 ## What this project teaches
 
@@ -32,13 +32,14 @@ orderflow/
     services/
         order_service/
             app/
-                main.py          FastAPI app, health check, error handlers
+                main.py          FastAPI app, health checks, error handlers
                 config.py        Settings loaded from .env
                 database.py      SQLAlchemy engine and sessions
                 api/             HTTP routes
                 schemas/         Request and response models
                 services/        Order business logic
                 models/          orders and order_items tables
+                kafka/           Kafka connectivity check
             alembic/             Database migrations
             alembic.ini
             tests/
@@ -58,6 +59,7 @@ Copy `.env.example` to `.env` at the repository root. `.env` is ignored by Git.
 | --- | --- |
 | `ORDER_DATABASE_URL` | PostgreSQL URL used by the Order Service and Alembic. |
 | `TEST_DATABASE_URL` | Separate PostgreSQL database used only by pytest. |
+| `KAFKA_BOOTSTRAP_SERVERS` | Kafka broker address. Defaults to `localhost:9092`. |
 | `LOG_LEVEL` | Python logging level. Defaults to `INFO`. |
 
 ## Setup
@@ -90,6 +92,58 @@ alembic upgrade head
 
 This creates the `order_service` schema, the `orders` and `order_items` tables, and an `alembic_version` table inside that same schema.
 
+## Run Kafka locally
+
+Kafka runs in Docker using the official `apache/kafka` image. OrderFlow connects to that container and does not manage Docker itself.
+
+1. Open Docker Desktop and wait until the bottom-left corner shows **Engine running**.
+2. Open a terminal, such as the one in your editor or PowerShell, and start Kafka:
+
+   ```powershell
+   docker run -d --name orderflow-kafka -p 127.0.0.1:9092:9092 apache/kafka:latest
+   ```
+
+   Docker downloads the image the first time and prints the container ID.
+
+   ![Kafka image downloaded and container started](docs/images/kafka-image-pulled.png)
+
+   The `127.0.0.1` prefix keeps Kafka reachable only from this computer. On Windows, `localhost` also resolves to the IPv6 address `::1`, so OrderFlow connects to a local broker over IPv4.
+
+3. Confirm that the container is running:
+
+   ```powershell
+   docker ps --filter name=orderflow-kafka
+   ```
+
+   ![Kafka container shown as running](docs/images/kafka-container-running.png)
+
+4. Confirm that Kafka answers:
+
+   ```powershell
+   docker exec orderflow-kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list
+   ```
+
+   An empty result with no error means Kafka is up and has no topics yet. If the command fails right after startup, wait a few seconds and try again.
+
+5. Confirm that the port is reachable from Windows:
+
+   ```powershell
+   Test-NetConnection 127.0.0.1 -Port 9092
+   ```
+
+   The check succeeds when `TcpTestSucceeded` is `True`.
+
+   ![Successful connection test to Kafka on port 9092](docs/images/kafka-port-check.png)
+
+Later, stop and restart the same container:
+
+```powershell
+docker stop orderflow-kafka
+docker start orderflow-kafka
+```
+
+Inspect the broker logs with `docker logs orderflow-kafka`.
+
 ## Run the Order Service
 
 From `services\order_service`:
@@ -109,6 +163,7 @@ Interactive API docs: http://127.0.0.1:8000/docs
 | `GET` | `/api/v1/orders/{order_id}` | Retrieve one order and its items. | 200, 404, 422, 503 |
 | `GET` | `/api/v1/orders/{order_id}/status` | Retrieve the current order status. | 200, 404, 422, 503 |
 | `GET` | `/health` | Check that the service can reach PostgreSQL. | 200, 503 |
+| `GET` | `/health/kafka` | Check that the Kafka broker is reachable. | 200, 503 |
 
 ### Create an order
 
@@ -192,13 +247,29 @@ Validation rules:
 {"status": "ok", "service": "order-service"}
 ```
 
+### Kafka health
+
+`GET /health/kafka` asks Kafka for its cluster metadata and waits up to 3 seconds. It does not touch PostgreSQL.
+
+When Kafka responds, it returns `200 OK`:
+
+```json
+{"status": "ok", "bootstrap_servers": "localhost:9092", "brokers": ["localhost:9092"]}
+```
+
+When Kafka cannot be reached, it returns `503 Service Unavailable`:
+
+```json
+{"status": "unavailable", "bootstrap_servers": "localhost:9092", "brokers": []}
+```
+
 ### Errors
 
 | Code | Meaning |
 | --- | --- |
 | 404 | The order does not exist: `{"detail": "Order 999 not found"}` |
 | 422 | The request failed validation. The body lists each invalid field. |
-| 503 | PostgreSQL is unavailable. |
+| 503 | PostgreSQL is unavailable, or Kafka is unavailable for `/health/kafka`. |
 
 ## Order Service data model
 
@@ -221,7 +292,7 @@ The tests run against the PostgreSQL database in `TEST_DATABASE_URL`, apply the 
 
 ## Current limitations
 
-- No Kafka events are published or consumed yet.
+- No Kafka events are published or consumed yet. `/health/kafka` only checks connectivity.
 - The client supplies `unit_price`. In a production system the price would come from a trusted catalog.
 - There is no authentication.
 

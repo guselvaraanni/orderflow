@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from app.api.orders import router as orders_router
 from app.config import get_settings
 from app.database import get_db
+from app.kafka.health import check_kafka
 from app.services.order_service import OrderNotFoundError
 
 logging.basicConfig(
@@ -53,3 +54,25 @@ def health(db: Session = Depends(get_db)) -> JSONResponse:
             content={"status": "unhealthy", "service": "order-service"},
         )
     return JSONResponse(content={"status": "ok", "service": "order-service"})
+
+
+@app.get("/health/kafka", tags=["health"])
+def kafka_health() -> JSONResponse:
+    bootstrap_servers = get_settings().kafka_bootstrap_servers
+    result = check_kafka(bootstrap_servers)
+    if not result.reachable:
+        return JSONResponse(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            content={
+                "status": "unavailable",
+                "bootstrap_servers": bootstrap_servers,
+                "brokers": [],
+            },
+        )
+    return JSONResponse(
+        content={
+            "status": "ok",
+            "bootstrap_servers": bootstrap_servers,
+            "brokers": result.brokers,
+        }
+    )
