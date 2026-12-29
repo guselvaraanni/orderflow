@@ -2,7 +2,7 @@
 
 OrderFlow is a learning project for distributed backend engineering with FastAPI, PostgreSQL, and Apache Kafka.
 
-**Current status:** Phase 9.2 complete. The database ER diagram shows each service schema and the logical references between them.
+**Current status:** Phase 9.3 complete. Sequence diagrams show the successful order, inventory rejection, and payment-failure compensation flows.
 
 ## What this project teaches
 
@@ -24,10 +24,19 @@ The services own their own data and will communicate asynchronously through Kafk
 - [Locking review](docs/phase-8-locking.md)
 - [Architecture diagram](docs/architecture.svg)
 - [Database ER diagram](docs/database-er.svg)
+- [Successful order sequence](docs/order-sequence.svg)
+- [Inventory rejection sequence](docs/order-rejected-sequence.svg)
+- [Payment failure sequence](docs/order-payment-failed-sequence.svg)
 
 ![OrderFlow architecture](docs/architecture.svg)
 
 ![OrderFlow database ER diagram](docs/database-er.svg)
+
+![Successful order sequence](docs/order-sequence.svg)
+
+![Inventory rejection sequence](docs/order-rejected-sequence.svg)
+
+![Payment failure compensation sequence](docs/order-payment-failed-sequence.svg)
 
 ## Current layout
 
@@ -632,4 +641,4 @@ Each service's tests use the PostgreSQL database in `TEST_DATABASE_URL`, apply t
 
 ## Next step
 
-Phase 9.3 adds the order sequence SVGs.
+Phase 9.4 is the final README pass.

@@ -78,8 +78,8 @@ The create API returns `PENDING`. The client reads later status from `GET /api/v
 ### Happy path
 
 1. Client sends `POST /api/v1/orders`.
-2. Order Service validates the request and stores the order as `PENDING`.
-3. Order Service publishes `orders.created`.
+2. Order Service validates the request, stores the order as `PENDING`, and writes `orders.created` to the outbox.
+3. The Order Service outbox publisher sends `orders.created`.
 4. Inventory Service consumes the event and checks availability.
 5. If stock is available, Inventory reserves it and publishes `inventory.reserved`.
 6. Order Service may move the order to `INVENTORY_RESERVED`.
@@ -145,6 +145,8 @@ flowchart LR
 
 See [architecture.svg](architecture.svg) for the Phase 0 SVG.
 
+See [order-sequence.svg](order-sequence.svg), [order-rejected-sequence.svg](order-rejected-sequence.svg), and [order-payment-failed-sequence.svg](order-payment-failed-sequence.svg) for the implemented sequences.
+
 ## Sequence: successful order
 
 ```mermaid
@@ -157,9 +159,9 @@ sequenceDiagram
     participant N as Notification Service
 
     C->>O: POST /api/v1/orders
-    O->>O: Insert order PENDING
-    O->>K: orders.created
+    O->>O: Store PENDING order and orders.created outbox row
     O-->>C: 201 PENDING
+    O->>K: Outbox publishes orders.created
     K->>I: orders.created
     I->>I: Lock rows, reserve stock
     I->>K: inventory.reserved
@@ -169,18 +171,45 @@ sequenceDiagram
     P->>P: Simulate payment success
     P->>K: payments.completed
     K->>O: payments.completed
-    O->>O: Status CONFIRMED
-    O->>K: orders.confirmed
+    O->>O: Store CONFIRMED and orders.confirmed outbox row
+    O->>K: Outbox publishes orders.confirmed
     K->>N: orders.confirmed
     N->>N: Store notification
-    C->>O: GET /orders/{id}/status
+    C->>O: GET /api/v1/orders/{id}/status
     O-->>C: CONFIRMED
+```
+
+## Sequence: inventory rejection
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant O as Order Service
+    participant K as Kafka
+    participant I as Inventory Service
+    participant N as Notification Service
+
+    C->>O: POST /api/v1/orders
+    O->>O: Store PENDING order and orders.created outbox row
+    O-->>C: 201 PENDING
+    O->>K: Outbox publishes orders.created
+    K->>I: orders.created
+    I->>I: Stock unavailable
+    I->>K: inventory.rejected
+    K->>O: inventory.rejected
+    O->>O: Store CANCELLED and orders.cancelled outbox row
+    O->>K: Outbox publishes orders.cancelled
+    K->>N: orders.cancelled
+    N->>N: Store notification
+    C->>O: GET /api/v1/orders/{id}/status
+    O-->>C: CANCELLED
 ```
 
 ## Sequence: payment failure compensation
 
 ```mermaid
 sequenceDiagram
+    participant C as Client
     participant O as Order Service
     participant K as Kafka
     participant I as Inventory Service
@@ -188,17 +217,23 @@ sequenceDiagram
     participant N as Notification Service
 
     K->>I: orders.created
+    I->>I: Lock rows, reserve stock
     I->>K: inventory.reserved
+    K->>O: inventory.reserved
+    O->>O: Status INVENTORY_RESERVED
     K->>P: inventory.reserved
+    P->>P: Simulate payment failure
     P->>K: payments.failed
     K->>O: payments.failed
-    O->>O: Status CANCELLED
-    O->>K: inventory.release
-    O->>K: orders.cancelled
+    O->>O: Store CANCELLED, inventory.release, and orders.cancelled
+    O->>K: Outbox publishes inventory.release
     K->>I: inventory.release
     I->>I: Return reserved stock
+    O->>K: Outbox publishes orders.cancelled
     K->>N: orders.cancelled
     N->>N: Store cancellation notification
+    C->>O: GET /api/v1/orders/{id}/status
+    O-->>C: CANCELLED
 ```
 
 ## Database ownership
@@ -282,6 +317,8 @@ orderflow/
         architecture.svg
         database-er.svg
         order-sequence.svg
+        order-rejected-sequence.svg
+        order-payment-failed-sequence.svg
         kafka-topics.md
         phase-0-architecture.md
         phase-8-locking.md

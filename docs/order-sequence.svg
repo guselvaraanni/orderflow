@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1560 1032" width="1560" height="1032" role="img" aria-labelledby="title desc">
+  <title id="title">OrderFlow - successful order sequence</title>
+  <desc id="desc">The create request returns PENDING. Kafka events and the outbox publisher finish the saga.</desc>
+  <rect width="1560" height="1032" fill="#f7f8fa"/>
+  <text x="40" y="42" font-family="Segoe UI, Arial, sans-serif" font-size="26" font-weight="700" fill="#1b2430">OrderFlow - successful order sequence</text>
+  <text x="40" y="68" font-family="Segoe UI, Arial, sans-serif" font-size="14" fill="#4b5563">The create request returns PENDING. Kafka events and the outbox publisher finish the saga.</text>
+  <line x1="40" y1="86" x2="78" y2="86" stroke="#334155" stroke-width="1.4"/>
+  <polygon points="86,86 78,81 78,91" fill="#334155"/>
+  <text x="94" y="90" font-family="Segoe UI, Arial, sans-serif" font-size="12" fill="#334155">Request or event</text>
+  <line x1="230" y1="86" x2="268" y2="86" stroke="#334155" stroke-width="1.4" stroke-dasharray="6 4"/>
+  <polygon points="276,86 268,81 268,91" fill="#334155"/>
+  <text x="284" y="90" font-family="Segoe UI, Arial, sans-serif" font-size="12" fill="#334155">Response</text>
+
+  <rect x="40" y="110" width="180" height="44" rx="8" fill="#ffffff" stroke="#334155" stroke-width="1.5"/>
+  <text x="130" y="138" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="700" fill="#1b2430">Client</text>
+  <line x1="130" y1="154" x2="130" y2="1002" stroke="#94a3b8" stroke-width="1.2" stroke-dasharray="5 5"/>
+  <rect x="280" y="110" width="180" height="44" rx="8" fill="#e8f1ff" stroke="#1d4ed8" stroke-width="1.5"/>
+  <text x="370" y="138" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="700" fill="#1b2430">Order Service</text>
+  <line x1="370" y1="154" x2="370" y2="1002" stroke="#94a3b8" stroke-width="1.2" stroke-dasharray="5 5"/>
+  <rect x="630" y="110" width="180" height="44" rx="8" fill="#fff7ed" stroke="#c2410c" stroke-width="1.5"/>
+  <text x="720" y="138" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="700" fill="#1b2430">Kafka</text>
+  <line x1="720" y1="154" x2="720" y2="1002" stroke="#94a3b8" stroke-width="1.2" stroke-dasharray="5 5"/>
+  <rect x="890" y="110" width="180" height="44" rx="8" fill="#ecfdf5" stroke="#047857" stroke-width="1.5"/>
+  <text x="980" y="138" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="700" fill="#1b2430">Inventory</text>
+  <line x1="980" y1="154" x2="980" y2="1002" stroke="#94a3b8" stroke-width="1.2" stroke-dasharray="5 5"/>
+  <rect x="1130" y="110" width="180" height="44" rx="8" fill="#fff7ed" stroke="#c2410c" stroke-width="1.5"/>
+  <text x="1220" y="138" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="700" fill="#1b2430">Payment</text>
+  <line x1="1220" y1="154" x2="1220" y2="1002" stroke="#94a3b8" stroke-width="1.2" stroke-dasharray="5 5"/>
+  <rect x="1370" y="110" width="180" height="44" rx="8" fill="#f5f3ff" stroke="#6d28d9" stroke-width="1.5"/>
+  <text x="1460" y="138" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="700" fill="#1b2430">Notification</text>
+  <line x1="1460" y1="154" x2="1460" y2="1002" stroke="#94a3b8" stroke-width="1.2" stroke-dasharray="5 5"/>
+  <line x1="130" y1="194" x2="360" y2="194" stroke="#334155" stroke-width="1.4"/>
+  <polygon points="370,194 360,189 360,199" fill="#334155"/>
+  <text x="250.0" y="186" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="12" fill="#1b2430">POST /api/v1/orders</text>
+  <path d="M370 236 h36 v18 h-36" fill="none" stroke="#334155" stroke-width="1.4"/>
+  <polygon points="370,254 378,249 378,259" fill="#334155"/>
+  <text x="416" y="250" font-family="Segoe UI, Arial, sans-serif" font-size="12" fill="#1b2430">Store PENDING order and outbox event</text>
+  <line x1="370" y1="278" x2="140" y2="278" stroke="#334155" stroke-width="1.4" stroke-dasharray="6 4"/>
+  <polygon points="130,278 140,273 140,283" fill="#334155"/>
+  <text x="250.0" y="270" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="12" fill="#1b2430">201 PENDING</text>
+  <line x1="370" y1="320" x2="710" y2="320" stroke="#334155" stroke-width="1.4"/>
+  <polygon points="720,320 710,315 710,325" fill="#334155"/>
+  <text x="545.0" y="312" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="12" fill="#1b2430">Outbox publishes orders.created</text>
+  <line x1="720" y1="362" x2="970" y2="362" stroke="#334155" stroke-width="1.4"/>
+  <polygon points="980,362 970,357 970,367" fill="#334155"/>
+  <text x="850.0" y="354" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="12" fill="#1b2430">orders.created</text>
+  <path d="M980 404 h36 v18 h-36" fill="none" stroke="#334155" stroke-width="1.4"/>
+  <polygon points="980,422 988,417 988,427" fill="#334155"/>
+  <text x="1026" y="418" font-family="Segoe UI, Arial, sans-serif" font-size="12" fill="#1b2430">Reserve stock</text>
+  <line x1="980" y1="446" x2="730" y2="446" stroke="#334155" stroke-width="1.4"/>
+  <polygon points="720,446 730,441 730,451" fill="#334155"/>
+  <text x="850.0" y="438" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="12" fill="#1b2430">inventory.reserved</text>
+  <line x1="720" y1="488" x2="380" y2="488" stroke="#334155" stroke-width="1.4"/>
+  <polygon points="370,488 380,483 380,493" fill="#334155"/>
+  <text x="545.0" y="480" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="12" fill="#1b2430">inventory.reserved</text>
+  <path d="M370 530 h36 v18 h-36" fill="none" stroke="#334155" stroke-width="1.4"/>
+  <polygon points="370,548 378,543 378,553" fill="#334155"/>
+  <text x="416" y="544" font-family="Segoe UI, Arial, sans-serif" font-size="12" fill="#1b2430">Set INVENTORY_RESERVED</text>
+  <line x1="720" y1="572" x2="1210" y2="572" stroke="#334155" stroke-width="1.4"/>
+  <polygon points="1220,572 1210,567 1210,577" fill="#334155"/>
+  <text x="970.0" y="564" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="12" fill="#1b2430">inventory.reserved</text>
+  <path d="M1220 614 h36 v18 h-36" fill="none" stroke="#334155" stroke-width="1.4"/>
+  <polygon points="1220,632 1228,627 1228,637" fill="#334155"/>
+  <text x="1266" y="628" font-family="Segoe UI, Arial, sans-serif" font-size="12" fill="#1b2430">Payment succeeds</text>
+  <line x1="1220" y1="656" x2="730" y2="656" stroke="#334155" stroke-width="1.4"/>
+  <polygon points="720,656 730,651 730,661" fill="#334155"/>
+  <text x="970.0" y="648" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="12" fill="#1b2430">payments.completed</text>
+  <line x1="720" y1="698" x2="380" y2="698" stroke="#334155" stroke-width="1.4"/>
+  <polygon points="370,698 380,693 380,703" fill="#334155"/>
+  <text x="545.0" y="690" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="12" fill="#1b2430">payments.completed</text>
+  <path d="M370 740 h36 v18 h-36" fill="none" stroke="#334155" stroke-width="1.4"/>
+  <polygon points="370,758 378,753 378,763" fill="#334155"/>
+  <text x="416" y="754" font-family="Segoe UI, Arial, sans-serif" font-size="12" fill="#1b2430">Store CONFIRMED and orders.confirmed</text>
+  <line x1="370" y1="782" x2="710" y2="782" stroke="#334155" stroke-width="1.4"/>
+  <polygon points="720,782 710,777 710,787" fill="#334155"/>
+  <text x="545.0" y="774" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="12" fill="#1b2430">Outbox publishes orders.confirmed</text>
+  <line x1="720" y1="824" x2="1450" y2="824" stroke="#334155" stroke-width="1.4"/>
+  <polygon points="1460,824 1450,819 1450,829" fill="#334155"/>
+  <text x="1090.0" y="816" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="12" fill="#1b2430">orders.confirmed</text>
+  <path d="M1460 866 h-36 v18 h36" fill="none" stroke="#334155" stroke-width="1.4"/>
+  <polygon points="1460,884 1452,879 1452,889" fill="#334155"/>
+  <text x="1414" y="880" text-anchor="end" font-family="Segoe UI, Arial, sans-serif" font-size="12" fill="#1b2430">Store notification</text>
+  <line x1="130" y1="908" x2="360" y2="908" stroke="#334155" stroke-width="1.4"/>
+  <polygon points="370,908 360,903 360,913" fill="#334155"/>
+  <text x="250.0" y="900" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="12" fill="#1b2430">GET /api/v1/orders/{id}/status</text>
+  <line x1="370" y1="950" x2="140" y2="950" stroke="#334155" stroke-width="1.4" stroke-dasharray="6 4"/>
+  <polygon points="130,950 140,945 140,955" fill="#334155"/>
+  <text x="250.0" y="942" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="12" fill="#1b2430">CONFIRMED</text>
+</svg>
