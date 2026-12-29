@@ -2,7 +2,7 @@
 
 OrderFlow is a learning project for distributed backend engineering with FastAPI, PostgreSQL, and Apache Kafka.
 
-**Current status:** Phase 7.1 complete. Creating an order also stores its `orders.created` event in `outbox_events` in the same database transaction.
+**Current status:** Phase 7.2 complete. A background publisher sends unpublished `outbox_events` rows to Kafka.
 
 ## What this project teaches
 
@@ -39,7 +39,7 @@ orderflow/
                 schemas/         Request and response models
                 services/        Order business logic
                 models/          orders and order_items tables
-                kafka/           Kafka health check and orders.created publisher
+                kafka/           Kafka health check, orders.created publisher, outbox publisher
             alembic/             Database migrations
             alembic.ini
             tests/
@@ -79,6 +79,7 @@ Copy `.env.example` to `.env` at the repository root. `.env` is ignored by Git.
 | --- | --- |
 | `ORDER_DATABASE_URL` | PostgreSQL URL used by the Order Service and Alembic. |
 | `ORDER_CONSUMER_ENABLED` | Runs the Order Kafka consumer. Defaults to `true`. |
+| `ORDER_OUTBOX_PUBLISHER_ENABLED` | Runs the Order outbox publisher. Defaults to `true`. |
 | `INVENTORY_DATABASE_URL` | PostgreSQL URL used by the Inventory Service and its Alembic migrations. |
 | `INVENTORY_CONSUMER_ENABLED` | Runs the Inventory Kafka consumer. Defaults to `true`. |
 | `PAYMENT_DATABASE_URL` | PostgreSQL URL used by the Payment Service and its Alembic migrations. |
@@ -222,7 +223,7 @@ uvicorn app.main:app --reload --port 8000
 
 Interactive API docs: http://127.0.0.1:8000/docs
 
-Add `ORDER_CONSUMER_ENABLED=true` to `.env`, then start Kafka and run `python -m scripts.create_topics` before creating orders. The Order Service background consumer reads inventory and payment results and updates the order status. `payments.completed` moves the order to `CONFIRMED` and publishes `orders.confirmed`. `payments.failed` and `inventory.rejected` move it to `CANCELLED` and publish `orders.cancelled`. A failed payment also publishes `inventory.release`.
+Add `ORDER_CONSUMER_ENABLED=true` and `ORDER_OUTBOX_PUBLISHER_ENABLED=true` to `.env`, then start Kafka and run `python -m scripts.create_topics` before creating orders. The Order Service background consumer reads inventory and payment results and updates the order status. `payments.completed` moves the order to `CONFIRMED` and publishes `orders.confirmed`. `payments.failed` and `inventory.rejected` move it to `CANCELLED` and publish `orders.cancelled`. A failed payment also publishes `inventory.release`. The outbox publisher polls every second and sends any `orders.created` row whose `published_at` is still empty.
 
 ## Run the Inventory Service
 
@@ -336,7 +337,7 @@ The `notification-service` consumer reads `orders.confirmed` and `orders.cancell
 | `GET` | `/api/v1/orders` | List orders, newest first. Optional `customer_id`, `limit` (1-100, default 20), `offset`. | 200, 422, 503 |
 | `GET` | `/api/v1/orders/{order_id}` | Retrieve one order and its items. | 200, 404, 422, 503 |
 | `GET` | `/api/v1/orders/{order_id}/status` | Retrieve the current order status. | 200, 404, 422, 503 |
-| `GET` | `/health` | Check PostgreSQL and whether the order consumer is running. | 200, 503 |
+| `GET` | `/health` | Check PostgreSQL and whether the order consumer and outbox publisher are running. | 200, 503 |
 | `GET` | `/health/kafka` | Check that the Kafka broker is reachable. | 200, 503 |
 
 ### Create an order
@@ -420,7 +421,7 @@ After inventory reserves stock, this status becomes `INVENTORY_RESERVED`. A succ
 `GET /health` returns `200 OK`:
 
 ```json
-{"status": "ok", "service": "order-service", "consumer": "running"}
+{"status": "ok", "service": "order-service", "consumer": "running", "outbox": "running"}
 ```
 
 ### Kafka health
@@ -547,7 +548,7 @@ Tables live in the `order_service` PostgreSQL schema.
 - `processed_events`: `event_id` primary key, `event_type`, and `processed_at`. The Order Service writes this row in the same transaction as the status change. A redelivery of that `event_id` does not update the order again. If the first delivery committed and then crashed before publishing, the redelivery can still republish from the stored order status.
 - `outbox_events`: identity primary key `id`, unique `event_id`, `event_type`, `message_key`, JSON `payload`, `created_at`, and nullable `published_at`. Creating an order inserts the `orders.created` envelope here in the same transaction as the order.
 
-The order, its items, and the outbox event are inserted in one database transaction. Phase 7.1 still publishes `orders.created` immediately after that commit. If publishing fails, the outbox row stays unpublished.
+The order, its items, and the outbox event are inserted in one database transaction. The create request still publishes `orders.created` immediately after that commit. If publishing fails, the outbox row stays unpublished and the background publisher sends it later.
 
 ## Inventory Service data model
 
@@ -572,7 +573,7 @@ Tables live in the `inventory_service` PostgreSQL schema.
 
 ## Check the full order lifecycle
 
-Start Kafka, apply each service's migrations, and run the four services. Each `/health` response should report `consumer` as `running`. Ports 8000 to 8003 are the defaults. If another application already uses those ports, start OrderFlow on free ports and point the check at them:
+Start Kafka, apply each service's migrations, and run the four services. Each `/health` response should report `consumer` as `running`. The Order Service `/health` response should also report `outbox` as `running`. Ports 8000 to 8003 are the defaults. If another application already uses those ports, start OrderFlow on free ports and point the check at them:
 
 ```powershell
 $env:ORDER_SERVICE_URL = "http://127.0.0.1:8100"
@@ -617,7 +618,7 @@ Each service's tests use the PostgreSQL database in `TEST_DATABASE_URL`, apply t
 
 ## Current limitations
 
-- Creating an order stores `orders.created` in the outbox, but the request still publishes immediately afterwards. A background publisher for unpublished rows comes in Phase 7.2. Result events such as `orders.confirmed` are still published after their status commit.
+- Creating an order still publishes `orders.created` in the request after the outbox commit. Phase 7.3 moves that send onto the background publisher. Result events such as `orders.confirmed` are still published after their status commit.
 - If a dead-letter publish fails, the consumer still stops and that service's `/health` returns `503`. The original offset stays uncommitted so the poison message is not lost.
 - A redelivered event can still republish a stored result with a new `event_id`, so later consumers must tolerate duplicates.
 - A rejection in which none of the products exists still leaves no reservation row. The Inventory Service now records that `event_id`, so a later redelivery republishes `unknown_product` instead of evaluating the order again.
@@ -627,4 +628,4 @@ Each service's tests use the PostgreSQL database in `TEST_DATABASE_URL`, apply t
 
 ## Next step
 
-Phase 7.2 adds a publisher that sends unpublished outbox rows to Kafka. Later Phase 7 work moves the create-order request and the Order Service result events onto that path.
+Phase 7.3 stops publishing `orders.created` in the create-order request. The outbox publisher becomes the only sender of that event.

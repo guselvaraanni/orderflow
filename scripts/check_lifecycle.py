@@ -65,6 +65,11 @@ def check_health(client: httpx.Client) -> None:
             body.get("consumer") == "running",
             f"{name} consumer is not running: {body}",
         )
+        if name == "order-service":
+            expect(
+                body.get("outbox") == "running",
+                f"{name} outbox publisher is not running: {body}",
+            )
 
 
 def create_product(client: httpx.Client, quantity: int) -> int:

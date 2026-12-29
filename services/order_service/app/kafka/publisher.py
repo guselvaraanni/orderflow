@@ -72,8 +72,8 @@ def build_order_created(order: Order) -> EventEnvelope:
 
 
 def publish_order_created(publisher: Publisher, db: Session, order: Order) -> None:
-    # The event was stored with the order. Publishing still happens here in
-    # Phase 7.1. A later publisher will send any row left unpublished.
+    # The request still publishes immediately. If that fails, the outbox
+    # publisher sends the stored row on a later poll.
     row = db.scalar(
         select(OutboxEvent).where(
             OutboxEvent.event_type == ORDERS_CREATED,

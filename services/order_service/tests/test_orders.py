@@ -193,6 +193,7 @@ def test_health(client: ApiClient) -> None:
         "status": "ok",
         "service": "order-service",
         "consumer": "disabled",
+        "outbox": "disabled",
     }
 
 
@@ -222,6 +223,7 @@ def test_health_reports_unavailable_database(unavailable_db: ApiClient) -> None:
     assert response.status_code == 503
     assert response.json()["status"] == "unhealthy"
     assert response.json()["consumer"] == "disabled"
+    assert response.json()["outbox"] == "disabled"
 
 
 def test_create_order_reports_unavailable_database(

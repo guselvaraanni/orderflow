@@ -17,6 +17,7 @@ class Settings:
     log_level: str
     kafka_bootstrap_servers: str
     consumer_enabled: bool
+    outbox_publisher_enabled: bool
 
 
 def get_settings() -> Settings:
@@ -31,5 +32,9 @@ def get_settings() -> Settings:
         log_level=os.getenv("LOG_LEVEL", "INFO").upper(),
         kafka_bootstrap_servers=os.getenv("KAFKA_BOOTSTRAP_SERVERS", "localhost:9092"),
         consumer_enabled=os.getenv("ORDER_CONSUMER_ENABLED", "true").lower()
+        in {"1", "true", "yes"},
+        outbox_publisher_enabled=os.getenv(
+            "ORDER_OUTBOX_PUBLISHER_ENABLED", "true"
+        ).lower()
         in {"1", "true", "yes"},
     )

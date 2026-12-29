@@ -12,6 +12,7 @@ from app.api.orders import router as orders_router
 from app.config import get_settings
 from app.database import get_db
 from app.kafka.health import check_kafka
+from app.kafka.outbox import OutboxPublisher
 from app.kafka.publisher import OrderPublishError, close_publisher
 from app.kafka.worker import OrderWorker
 from app.services.order_service import OrderNotFoundError
@@ -24,13 +25,20 @@ logger = logging.getLogger(__name__)
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings = get_settings()
     worker: OrderWorker | None = None
+    outbox: OutboxPublisher | None = None
     if settings.consumer_enabled:
         worker = OrderWorker(settings.kafka_bootstrap_servers)
         worker.start()
+    if settings.outbox_publisher_enabled:
+        outbox = OutboxPublisher()
+        outbox.start()
     app.state.worker = worker
+    app.state.outbox = outbox
     try:
         yield
     finally:
+        if outbox is not None:
+            outbox.stop()
         if worker is not None:
             worker.stop()
         close_publisher()
@@ -73,25 +81,33 @@ def handle_database_unavailable(_: Request, exc: OperationalError) -> JSONRespon
 @app.get("/health", tags=["health"])
 def health(request: Request, db: Session = Depends(get_db)) -> JSONResponse:
     worker: OrderWorker | None = getattr(request.app.state, "worker", None)
+    outbox: OutboxPublisher | None = getattr(request.app.state, "outbox", None)
     if worker is None:
         consumer = "disabled"
     else:
         consumer = "running" if worker.running else "stopped"
+    if outbox is None:
+        outbox_status = "disabled"
+    else:
+        outbox_status = "running" if outbox.running else "stopped"
 
     try:
         db.execute(text("SELECT 1"))
-        healthy = consumer != "stopped"
+        healthy = consumer != "stopped" and outbox_status != "stopped"
     except SQLAlchemyError:
         healthy = False
 
     if not healthy:
-        logger.error("Health check failed: consumer=%s", consumer)
+        logger.error(
+            "Health check failed: consumer=%s outbox=%s", consumer, outbox_status
+        )
     return JSONResponse(
         status_code=200 if healthy else status.HTTP_503_SERVICE_UNAVAILABLE,
         content={
             "status": "ok" if healthy else "unhealthy",
             "service": "order-service",
             "consumer": consumer,
+            "outbox": outbox_status,
         },
     )
 
