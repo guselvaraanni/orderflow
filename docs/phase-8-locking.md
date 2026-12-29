@@ -1,6 +1,6 @@
 # Phase 8 - Locking review
 
-Phase 8 checks that concurrent work cannot oversell stock, double-charge, or deadlock. Phase 8.1 records the locks already in the code and adds a test for overlapping multi-product reservations. Phase 8.2 adds concurrent reservation and release tests. Phase 8.3 adds concurrent restock and reservation tests.
+Phase 8 checks that concurrent work cannot oversell stock, double-charge, or deadlock. Phase 8.1 records the locks already in the code and adds a test for overlapping multi-product reservations. Phase 8.2 adds concurrent reservation and release tests. Phase 8.3 adds concurrent restock and reservation tests. Phase 8.4 adds concurrent order status update tests.
 
 ## Why locks are needed
 
@@ -40,6 +40,4 @@ A repeated release sees `RELEASED` and changes nothing. Concurrent releases of t
 
 The Order Service locks the order row with `SELECT ... FOR UPDATE` before changing status. Two result events for the same order cannot confirm and cancel it at the same time. `processed_events` still makes a redelivery of the same `event_id` a no-op.
 
-## What later Phase 8 steps add
-
-- 8.4 Concurrent order status updates.
+If `payments.completed` and `payments.failed` arrive together, the lock makes one of them run first. The second event then sees `CONFIRMED` or `CANCELLED` and leaves that final status unchanged. The outbox stores only the result events for the status that won.

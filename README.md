@@ -2,7 +2,7 @@
 
 OrderFlow is a learning project for distributed backend engineering with FastAPI, PostgreSQL, and Apache Kafka.
 
-**Current status:** Phase 8.3 complete. Concurrent restock and reservation keep every stock addition and do not oversell.
+**Current status:** Phase 8 complete. Concurrent inventory and order updates keep stock and final order status consistent.
 
 ## What this project teaches
 
@@ -629,4 +629,4 @@ Each service's tests use the PostgreSQL database in `TEST_DATABASE_URL`, apply t
 
 ## Next step
 
-Phase 8.4 adds concurrent order status update tests.
+Phase 9.1 runs the full test suite across services and fills any remaining gaps.
