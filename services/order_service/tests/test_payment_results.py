@@ -1,27 +1,23 @@
 import pytest
+from sqlalchemy import select
 
 from app.database import SessionLocal
 from app.kafka.handlers import OrderResultHandler
-from app.models import Order, ProcessedEvent
+from app.models import Order, OutboxEvent, ProcessedEvent
 from app.services.order_service import OrderNotFoundError
 from shared.events.envelope import EventEnvelope, InvalidEventError
 from tests.client import ApiClient
 from tests.test_inventory_results import (
-    FakePublisher,
     create_order,
+    outbox_types,
     rejected,
     reserved,
 )
 
 
 @pytest.fixture
-def publisher() -> FakePublisher:
-    return FakePublisher()
-
-
-@pytest.fixture
-def handler(publisher: FakePublisher) -> OrderResultHandler:
-    return OrderResultHandler(SessionLocal, publisher)
+def handler() -> OrderResultHandler:
+    return OrderResultHandler(SessionLocal)
 
 
 def completed(order_id: int) -> EventEnvelope:
@@ -58,48 +54,63 @@ def status_of(db, order_id: int) -> str:
 
 
 def test_completed_payment_confirms_reserved_order(
-    client: ApiClient,
-    db,
-    order_payload: dict,
-    handler: OrderResultHandler,
-    publisher: FakePublisher,
+    client: ApiClient, db, order_payload: dict, handler: OrderResultHandler
 ) -> None:
     order_id = create_order(client, order_payload)
     handler(reserved(order_id))
 
     handler(completed(order_id))
 
+    confirmed = db.scalar(
+        select(OutboxEvent).where(
+            OutboxEvent.message_key == str(order_id),
+            OutboxEvent.event_type == "orders.confirmed",
+        )
+    )
     assert status_of(db, order_id) == "CONFIRMED"
-    assert [event.event_type for event in publisher.published] == ["orders.confirmed"]
-    assert publisher.published[0].payload == {
+    assert outbox_types(db, order_id) == ["orders.created", "orders.confirmed"]
+    assert confirmed is not None
+    assert confirmed.payload["payload"] == {
         "order_id": order_id,
         "customer_id": 42,
         "status": "CONFIRMED",
     }
+    assert confirmed.published_at is None
 
 
 def test_failed_payment_cancels_reserved_order(
-    client: ApiClient,
-    db,
-    order_payload: dict,
-    handler: OrderResultHandler,
-    publisher: FakePublisher,
+    client: ApiClient, db, order_payload: dict, handler: OrderResultHandler
 ) -> None:
     order_id = create_order(client, order_payload)
     handler(reserved(order_id))
 
     handler(failed(order_id))
 
+    release = db.scalar(
+        select(OutboxEvent).where(
+            OutboxEvent.message_key == str(order_id),
+            OutboxEvent.event_type == "inventory.release",
+        )
+    )
+    cancelled = db.scalar(
+        select(OutboxEvent).where(
+            OutboxEvent.message_key == str(order_id),
+            OutboxEvent.event_type == "orders.cancelled",
+        )
+    )
     assert status_of(db, order_id) == "CANCELLED"
-    assert [event.event_type for event in publisher.published] == [
+    assert outbox_types(db, order_id) == [
+        "orders.created",
         "inventory.release",
         "orders.cancelled",
     ]
-    assert publisher.published[0].payload == {
+    assert release is not None
+    assert release.payload["payload"] == {
         "order_id": order_id,
         "reason": "simulated_decline",
     }
-    assert publisher.published[1].payload["status"] == "CANCELLED"
+    assert cancelled is not None
+    assert cancelled.payload["payload"]["status"] == "CANCELLED"
 
 
 def test_payment_before_inventory_result_still_confirms(
@@ -111,6 +122,7 @@ def test_payment_before_inventory_result_still_confirms(
     handler(reserved(order_id))
 
     assert status_of(db, order_id) == "CONFIRMED"
+    assert outbox_types(db, order_id) == ["orders.created", "orders.confirmed"]
 
 
 def test_duplicate_completed_event_is_ignored(
@@ -121,6 +133,7 @@ def test_duplicate_completed_event_is_ignored(
     handler(completed(order_id))
 
     assert status_of(db, order_id) == "CONFIRMED"
+    assert outbox_types(db, order_id) == ["orders.created", "orders.confirmed"]
 
 
 def test_redelivered_completed_event_does_not_change_status(
@@ -135,21 +148,18 @@ def test_redelivered_completed_event_does_not_change_status(
     stored = db.get(ProcessedEvent, event.event_id)
     assert stored is not None
     assert stored.event_type == "payments.completed"
+    assert outbox_types(db, order_id) == ["orders.created", "orders.confirmed"]
 
 
 def test_failed_payment_does_not_undo_confirmation(
-    client: ApiClient,
-    db,
-    order_payload: dict,
-    handler: OrderResultHandler,
-    publisher: FakePublisher,
+    client: ApiClient, db, order_payload: dict, handler: OrderResultHandler
 ) -> None:
     order_id = create_order(client, order_payload)
     handler(completed(order_id))
     handler(failed(order_id))
 
     assert status_of(db, order_id) == "CONFIRMED"
-    assert [event.event_type for event in publisher.published] == ["orders.confirmed"]
+    assert outbox_types(db, order_id) == ["orders.created", "orders.confirmed"]
 
 
 def test_completed_payment_does_not_reopen_cancelled_order(
@@ -160,6 +170,7 @@ def test_completed_payment_does_not_reopen_cancelled_order(
     handler(completed(order_id))
 
     assert status_of(db, order_id) == "CANCELLED"
+    assert outbox_types(db, order_id) == ["orders.created", "orders.cancelled"]
 
 
 def test_missing_order_raises(handler: OrderResultHandler) -> None:

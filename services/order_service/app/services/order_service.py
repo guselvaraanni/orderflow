@@ -9,7 +9,19 @@ from sqlalchemy.orm import Session
 from app.kafka.publisher import build_order_created
 from app.models import Order, OrderItem, OrderStatus, OutboxEvent, ProcessedEvent
 from app.schemas.order import OrderCreate
-from shared.events.topics import ORDERS_CREATED
+from shared.events.envelope import EventEnvelope
+from shared.events.payloads import (
+    InventoryReleasePayload,
+    OrderCancelledPayload,
+    OrderConfirmedPayload,
+    build_event,
+)
+from shared.events.topics import (
+    INVENTORY_RELEASE,
+    ORDERS_CANCELLED,
+    ORDERS_CONFIRMED,
+    ORDERS_CREATED,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -45,14 +57,7 @@ def create_order(db: Session, data: OrderCreate) -> Order:
         db.add(order)
         db.flush()
         event = build_order_created(order)
-        db.add(
-            OutboxEvent(
-                event_id=event.event_id,
-                event_type=ORDERS_CREATED,
-                message_key=str(order.id),
-                payload=event.model_dump(mode="json"),
-            )
-        )
+        db.add(_outbox_row(event, order.id))
         db.commit()
     except SQLAlchemyError:
         db.rollback()
@@ -128,8 +133,10 @@ def mark_inventory_rejected(
         db.commit()
         return order
     # Only a still-pending order can be cancelled by an inventory rejection.
+    events: list[EventEnvelope] = []
     if order.status == OrderStatus.PENDING.value:
         order.status = OrderStatus.CANCELLED.value
+        events.append(_cancelled_event(order, reason))
         logger.info(
             "Order id=%s cancelled after inventory rejection: %s", order_id, reason
         )
@@ -139,7 +146,7 @@ def mark_inventory_rejected(
             order_id,
             order.status,
         )
-    return _commit_processed(db, order, event_id, event_type)
+    return _commit_processed(db, order, event_id, event_type, events)
 
 
 def mark_payment_completed(
@@ -154,11 +161,13 @@ def mark_payment_completed(
         return order
     # Payment starts only after inventory reserved the stock. The payment
     # event can still arrive before this service processes inventory.reserved.
+    events: list[EventEnvelope] = []
     if order.status in {
         OrderStatus.PENDING.value,
         OrderStatus.INVENTORY_RESERVED.value,
     }:
         order.status = OrderStatus.CONFIRMED.value
+        events.append(_confirmed_event(order))
         logger.info("Order id=%s status=CONFIRMED", order_id)
     else:
         logger.info(
@@ -166,7 +175,7 @@ def mark_payment_completed(
             order_id,
             order.status,
         )
-    return _commit_processed(db, order, event_id, event_type)
+    return _commit_processed(db, order, event_id, event_type, events)
 
 
 def mark_payment_failed(
@@ -179,11 +188,16 @@ def mark_payment_failed(
     if _already_processed(db, event_id):
         db.commit()
         return order
+    events: list[EventEnvelope] = []
     if order.status in {
         OrderStatus.PENDING.value,
         OrderStatus.INVENTORY_RESERVED.value,
     }:
         order.status = OrderStatus.CANCELLED.value
+        # Stock was reserved for this order, so the same transaction also
+        # stores the release event for Inventory.
+        events.append(_release_event(order.id, reason))
+        events.append(_cancelled_event(order, reason))
         logger.info(
             "Order id=%s cancelled after payment failure: %s", order_id, reason
         )
@@ -193,7 +207,7 @@ def mark_payment_failed(
             order_id,
             order.status,
         )
-    return _commit_processed(db, order, event_id, event_type)
+    return _commit_processed(db, order, event_id, event_type, events)
 
 
 def _lock_order(db: Session, order_id: int) -> Order:
@@ -220,14 +234,52 @@ def _duplicate_event(db: Session, order_id: int, event_id: UUID) -> Order:
 
 
 def _commit_processed(
-    db: Session, order: Order, event_id: UUID, event_type: str
+    db: Session,
+    order: Order,
+    event_id: UUID,
+    event_type: str,
+    events: list[EventEnvelope] | None = None,
 ) -> Order:
-    # Record the event in the same transaction as the status change. A
-    # redelivery of this event_id then skips the business update.
+    # Record the incoming event and any result events in the same transaction
+    # as the status change. The outbox publisher sends the result events later.
     db.add(ProcessedEvent(event_id=event_id, event_type=event_type))
+    for event in events or []:
+        db.add(_outbox_row(event, order.id))
     try:
         db.commit()
     except IntegrityError:
         db.rollback()
         return get_order(db, order.id)
     return order
+
+
+def _outbox_row(event: EventEnvelope, order_id: int) -> OutboxEvent:
+    return OutboxEvent(
+        event_id=event.event_id,
+        event_type=event.event_type,
+        message_key=str(order_id),
+        payload=event.model_dump(mode="json"),
+    )
+
+
+def _confirmed_event(order: Order) -> EventEnvelope:
+    return build_event(
+        ORDERS_CONFIRMED,
+        OrderConfirmedPayload(order_id=order.id, customer_id=order.customer_id),
+    )
+
+
+def _cancelled_event(order: Order, reason: str) -> EventEnvelope:
+    return build_event(
+        ORDERS_CANCELLED,
+        OrderCancelledPayload(
+            order_id=order.id, customer_id=order.customer_id, reason=reason
+        ),
+    )
+
+
+def _release_event(order_id: int, reason: str) -> EventEnvelope:
+    return build_event(
+        INVENTORY_RELEASE,
+        InventoryReleasePayload(order_id=order_id, reason=reason),
+    )

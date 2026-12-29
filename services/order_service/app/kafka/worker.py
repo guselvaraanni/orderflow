@@ -3,7 +3,6 @@ from threading import Event, Thread
 
 from app.database import SessionLocal
 from app.kafka.handlers import OrderResultHandler
-from app.kafka.publisher import get_publisher
 from shared.events.consumer import EventConsumer
 from shared.events.producer import EventProducer
 from shared.events.topics import (
@@ -50,7 +49,7 @@ class OrderWorker:
             ],
             dead_letter_producer=producer,
         )
-        handler = OrderResultHandler(SessionLocal, get_publisher())
+        handler = OrderResultHandler(SessionLocal)
         try:
             while not self._stop.is_set():
                 consumer.poll_once(handler)

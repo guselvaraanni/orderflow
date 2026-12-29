@@ -1,30 +1,17 @@
 import pytest
+from sqlalchemy import select
 
 from app.database import SessionLocal
 from app.kafka.handlers import OrderResultHandler
-from app.models import Order, ProcessedEvent
+from app.models import Order, OutboxEvent, ProcessedEvent
 from app.services.order_service import OrderNotFoundError
 from shared.events.envelope import EventEnvelope, InvalidEventError
 from tests.client import ApiClient
 
 
-class FakePublisher:
-    def __init__(self) -> None:
-        self.published: list[EventEnvelope] = []
-
-    def publish(self, topic: str, event: EventEnvelope, key: str | int):
-        self.published.append(event)
-        return None
-
-
 @pytest.fixture
-def publisher() -> FakePublisher:
-    return FakePublisher()
-
-
-@pytest.fixture
-def handler(publisher: FakePublisher) -> OrderResultHandler:
-    return OrderResultHandler(SessionLocal, publisher)
+def handler() -> OrderResultHandler:
+    return OrderResultHandler(SessionLocal)
 
 
 def reserved(order_id: int) -> EventEnvelope:
@@ -64,6 +51,15 @@ def create_order(client: ApiClient, order_payload: dict) -> int:
     return response.json()["id"]
 
 
+def outbox_types(db, order_id: int) -> list[str]:
+    rows = db.scalars(
+        select(OutboxEvent)
+        .where(OutboxEvent.message_key == str(order_id))
+        .order_by(OutboxEvent.id)
+    )
+    return [row.event_type for row in rows]
+
+
 def test_reserved_event_updates_status(
     client: ApiClient, db, order_payload: dict, handler: OrderResultHandler
 ) -> None:
@@ -77,24 +73,29 @@ def test_reserved_event_updates_status(
     assert client.get(f"/api/v1/orders/{order_id}/status").json()["status"] == (
         "INVENTORY_RESERVED"
     )
+    assert outbox_types(db, order_id) == ["orders.created"]
 
 
 def test_rejected_event_cancels_order(
-    client: ApiClient,
-    db,
-    order_payload: dict,
-    handler: OrderResultHandler,
-    publisher: FakePublisher,
+    client: ApiClient, db, order_payload: dict, handler: OrderResultHandler
 ) -> None:
     order_id = create_order(client, order_payload)
 
     handler(rejected(order_id))
 
     order = db.get(Order, order_id)
+    cancelled = db.scalar(
+        select(OutboxEvent).where(
+            OutboxEvent.message_key == str(order_id),
+            OutboxEvent.event_type == "orders.cancelled",
+        )
+    )
     assert order is not None
     assert order.status == "CANCELLED"
-    assert [event.event_type for event in publisher.published] == ["orders.cancelled"]
-    assert publisher.published[0].payload["reason"] == "insufficient_stock"
+    assert outbox_types(db, order_id) == ["orders.created", "orders.cancelled"]
+    assert cancelled is not None
+    assert cancelled.payload["payload"]["reason"] == "insufficient_stock"
+    assert cancelled.published_at is None
 
 
 def test_duplicate_reserved_event_is_ignored(
@@ -125,6 +126,17 @@ def test_redelivered_reserved_event_is_ignored(
     assert stored.event_type == "inventory.reserved"
 
 
+def test_redelivered_rejected_event_does_not_store_a_second_cancel(
+    client: ApiClient, db, order_payload: dict, handler: OrderResultHandler
+) -> None:
+    order_id = create_order(client, order_payload)
+    event = rejected(order_id)
+    handler(event)
+    handler(event)
+
+    assert outbox_types(db, order_id) == ["orders.created", "orders.cancelled"]
+
+
 def test_rejection_does_not_undo_a_reservation(
     client: ApiClient, db, order_payload: dict, handler: OrderResultHandler
 ) -> None:
@@ -135,6 +147,7 @@ def test_rejection_does_not_undo_a_reservation(
     order = db.get(Order, order_id)
     assert order is not None
     assert order.status == "INVENTORY_RESERVED"
+    assert outbox_types(db, order_id) == ["orders.created"]
 
 
 def test_missing_order_raises(

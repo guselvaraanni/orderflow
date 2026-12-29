@@ -85,14 +85,14 @@ The create API returns `PENDING`. The client reads later status from `GET /api/v
 6. Order Service may move the order to `INVENTORY_RESERVED`.
 7. Payment Service consumes `inventory.reserved` and simulates payment.
 8. On success, Payment publishes `payments.completed`.
-9. Order Service marks the order `CONFIRMED` and publishes `orders.confirmed`.
+9. Order Service marks the order `CONFIRMED` and stores `orders.confirmed` in the outbox.
 10. Notification Service records the confirmation.
 
 ### Inventory rejection
 
 1. Inventory cannot reserve stock.
 2. Inventory publishes `inventory.rejected`.
-3. Order Service marks the order `CANCELLED` and publishes `orders.cancelled`.
+3. Order Service marks the order `CANCELLED` and stores `orders.cancelled` in the outbox.
 4. No stock was reserved, so Inventory does not release anything.
 5. Notification Service records the cancellation.
 
@@ -101,9 +101,9 @@ The create API returns `PENDING`. The client reads later status from `GET /api/v
 1. Inventory already reserved stock.
 2. Payment fails and publishes `payments.failed`.
 3. Order Service marks the order `CANCELLED`.
-4. Order Service publishes `inventory.release`.
+4. Order Service stores `inventory.release` in the outbox.
 5. Inventory returns the reserved units.
-6. Order Service publishes `orders.cancelled`.
+6. Order Service stores `orders.cancelled` in the outbox.
 7. Notification Service records the cancellation.
 
 That release is compensation in a choreography saga. Each service undoes its own work after seeing the failure event.
@@ -252,7 +252,7 @@ Until the transactional outbox exists, Order Service will:
 1. Commit the order row.
 2. Publish `orders.created` to Kafka.
 
-If the process crashes between those steps, the order exists and no event is published. Inventory never starts. Phase 7 stores the event in `outbox_events` in the same database transaction as the order, then a publisher sends it later. Phase 7.1 adds that table and writes `orders.created` with the order. Phase 7.2 adds a background publisher for unpublished rows. Phase 7.3 stops publishing `orders.created` in the create-order request.
+If the process crashes between those steps, the order exists and no event is published. Inventory never starts. Phase 7 stores the event in `outbox_events` in the same database transaction as the order, then a publisher sends it later. Phase 7.1 adds that table and writes `orders.created` with the order. Phase 7.2 adds a background publisher for unpublished rows. Phase 7.3 stops publishing `orders.created` in the create-order request. Phase 7.4 stores `orders.confirmed`, `orders.cancelled`, and `inventory.release` in the same transaction as the status change.
 
 Phase 0 through Phase 6 intentionally use the simpler publish-after-commit path so the Kafka workflow can be understood first.
 
