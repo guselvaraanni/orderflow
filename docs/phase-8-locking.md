@@ -1,0 +1,47 @@
+# Phase 8 - Locking review
+
+Phase 8 checks that concurrent work cannot oversell stock, double-charge, or deadlock. Phase 8.1 records the locks already in the code and adds a test for overlapping multi-product reservations.
+
+## Why locks are needed
+
+Two orders can arrive at the same time and ask for the last units of the same product. Without a lock, both transactions can read `available_quantity = 1`, both decide the stock is enough, and both reserve it.
+
+PostgreSQL `SELECT ... FOR UPDATE` makes the second transaction wait until the first commits. The second transaction then reads the updated quantity and rejects the order if stock is gone.
+
+## Inventory reservation
+
+`reserve_for_order` locks inventory rows in `product_id` order:
+
+1. Sort the requested product ids.
+2. `SELECT ... FROM inventory WHERE product_id IN (...) ORDER BY product_id FOR UPDATE`.
+3. Re-check `processed_events` and any existing reservation for this order.
+4. Reserve or reject, then commit.
+
+Sorting matters when two orders contain the same products in opposite item order. If one transaction locked product 2 then product 1, and the other locked product 1 then product 2, each could hold the row the other needs. That is a deadlock. Locking in `product_id` order makes both transactions request the rows in the same sequence.
+
+The unique `(order_id, product_id)` reservation key is a second guard. If two deliveries of the same order race past the first check, the second insert fails and the stored decision is reused.
+
+## Inventory release
+
+`release_for_order` uses the same stock-lock order:
+
+1. Load the order's reservation rows.
+2. Lock those `inventory` rows in `product_id` order.
+3. Lock the reservation rows.
+4. Return quantities only for rows still `RESERVED`.
+
+A repeated release sees `RELEASED` and changes nothing.
+
+## Stock updates
+
+`add_stock` locks the single inventory row before increasing `available_quantity`. A reservation that is already waiting on that row then sees the new quantity after the restock commits.
+
+## Order status updates
+
+The Order Service locks the order row with `SELECT ... FOR UPDATE` before changing status. Two result events for the same order cannot confirm and cancel it at the same time. `processed_events` still makes a redelivery of the same `event_id` a no-op.
+
+## What later Phase 8 steps add
+
+- 8.2 Concurrent reservation and release.
+- 8.3 Concurrent restock and reservation.
+- 8.4 Concurrent order status updates.

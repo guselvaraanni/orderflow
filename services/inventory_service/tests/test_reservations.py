@@ -189,6 +189,31 @@ def test_concurrent_orders_do_not_oversell(db, handler, publisher) -> None:
     assert stock(a) == (0, 3)
 
 
+def test_concurrent_overlapping_products_do_not_deadlock(
+    db, handler, publisher
+) -> None:
+    first = add_product(db, "LOCK-A", 20)
+    second = add_product(db, "LOCK-B", 20)
+    events = []
+    for order_id in range(1, 9):
+        # Alternate item order so the two products would deadlock if locks
+        # were taken in request order instead of product_id order.
+        if order_id % 2:
+            events.append(order_event(order_id, (second, 1), (first, 1)))
+        else:
+            events.append(order_event(order_id, (first, 1), (second, 1)))
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        futures = [pool.submit(handler, event) for event in events]
+        for future in futures:
+            future.result(timeout=15)
+
+    types = [event.event_type for event in publisher.events]
+    assert types.count("inventory.reserved") == 8
+    assert stock(first) == (12, 8)
+    assert stock(second) == (12, 8)
+
+
 def test_concurrent_duplicates_reserve_once(db, handler, publisher) -> None:
     a = add_product(db, "A", 10)
     event = order_event(1001, (a, 2))

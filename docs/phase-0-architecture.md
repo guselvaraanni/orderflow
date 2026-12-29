@@ -284,6 +284,7 @@ orderflow/
         order-sequence.svg
         kafka-topics.md
         phase-0-architecture.md
+        phase-8-locking.md
     scripts/
         create_topics.py
     .env.example
@@ -307,3 +308,16 @@ Service code is not created in Phase 0.
 | 7 | Transactional outbox. |
 | 8 | Concurrent reservation tests and locking review. |
 | 9 | Full tests, README, remaining SVG diagrams. |
+
+Phase 8 and Phase 9 are split into smaller steps:
+
+| Step | Outcome |
+| --- | --- |
+| 8.1 | Locking review and concurrent overlapping-product reservation test. |
+| 8.2 | Concurrent reservation and release tests. |
+| 8.3 | Concurrent restock and reservation tests. |
+| 8.4 | Concurrent order status update tests. |
+| 9.1 | Full test run across services and remaining gaps. |
+| 9.2 | Database ER SVG. |
+| 9.3 | Order sequence SVGs. |
+| 9.4 | Final README pass. |

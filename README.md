@@ -2,7 +2,7 @@
 
 OrderFlow is a learning project for distributed backend engineering with FastAPI, PostgreSQL, and Apache Kafka.
 
-**Current status:** Phase 7 complete. The Order Service stores outgoing events in `outbox_events` and a background publisher sends them to Kafka.
+**Current status:** Phase 8.1 complete. Inventory locking is documented, and overlapping concurrent reservations are tested.
 
 ## What this project teaches
 
@@ -21,6 +21,7 @@ The services own their own data and will communicate asynchronously through Kafk
 
 - [Architecture and learning plan](docs/phase-0-architecture.md)
 - [Kafka topics and event contracts](docs/kafka-topics.md)
+- [Locking review](docs/phase-8-locking.md)
 - [Architecture diagram](docs/architecture.svg)
 
 ![OrderFlow architecture](docs/architecture.svg)
@@ -244,7 +245,7 @@ Interactive API docs: http://127.0.0.1:8001/docs
 The service starts a background consumer in the `inventory-service` group. When an `orders.created` event arrives:
 
 1. It validates the event payload.
-2. It locks the relevant `inventory` rows with `SELECT ... FOR UPDATE`, in `product_id` order.
+2. It locks the relevant `inventory` rows with `SELECT ... FOR UPDATE`, in `product_id` order. That order prevents deadlocks when two orders contain the same products in opposite item order.
 3. If this order was already processed, it reuses the stored decision.
 4. If every item is in stock, it moves the quantities from available to reserved. Otherwise it reserves nothing and records a rejection.
 5. It commits the database transaction, publishes `inventory.reserved` or `inventory.rejected`, and then commits the Kafka offset.
@@ -628,4 +629,4 @@ Each service's tests use the PostgreSQL database in `TEST_DATABASE_URL`, apply t
 
 ## Next step
 
-Phase 8 adds concurrent reservation tests and reviews inventory locking.
+Phase 8.2 adds concurrent reservation and release tests. Later Phase 8 work covers restock races and concurrent order status updates.
