@@ -43,8 +43,9 @@ class InventoryWorker:
             while not self._stop.is_set():
                 consumer.poll_once(handler)
         except Exception as exc:
-            # Stop instead of moving past a failed message. Retries and
-            # dead-letter topics are added in Phase 6.
+            # Stop instead of moving past a failed message. The consumer
+            # already retried transient handler failures. Dead-letter
+            # topics come in Phase 6.2.
             self.error = str(exc)
             logger.exception("Inventory consumer stopped after a failure")
         finally:

@@ -38,13 +38,36 @@ def raw_consumer() -> MagicMock:
 @pytest.fixture
 def consumer(raw_consumer: MagicMock) -> Iterator[EventConsumer]:
     yield EventConsumer(
-        "localhost:9092", "test-group", ["orders.created"], raw_consumer
+        "localhost:9092",
+        "test-group",
+        ["orders.created"],
+        raw_consumer,
+        backoff_seconds=0,
     )
 
 
 def test_local_broker_uses_ipv4() -> None:
     assert base_config("localhost:9092")["broker.address.family"] == "v4"
     assert "broker.address.family" not in base_config("kafka.internal:9092")
+
+
+def test_retry_settings_must_be_valid(raw_consumer: MagicMock) -> None:
+    with pytest.raises(ValueError, match="max_attempts"):
+        EventConsumer(
+            "localhost:9092",
+            "test-group",
+            ["orders.created"],
+            raw_consumer,
+            max_attempts=0,
+        )
+    with pytest.raises(ValueError, match="backoff_seconds"):
+        EventConsumer(
+            "localhost:9092",
+            "test-group",
+            ["orders.created"],
+            raw_consumer,
+            backoff_seconds=-1,
+        )
 
 
 def test_offset_is_committed_after_handler(
@@ -68,12 +91,51 @@ def test_failed_handler_does_not_commit(
     consumer: EventConsumer, raw_consumer: MagicMock
 ) -> None:
     raw_consumer.poll.return_value = make_message(serialize_event(make_event()))
+    handler = MagicMock(side_effect=RuntimeError("database write failed"))
+
+    with pytest.raises(RuntimeError):
+        consumer.poll_once(handler)
+    assert handler.call_count == 3
+    raw_consumer.commit.assert_not_called()
+
+
+def test_handler_is_retried_until_it_succeeds(
+    consumer: EventConsumer, raw_consumer: MagicMock
+) -> None:
+    event = make_event()
+    message = make_message(serialize_event(event))
+    raw_consumer.poll.return_value = message
+    attempts = {"count": 0}
+
+    def handler(received: EventEnvelope) -> None:
+        attempts["count"] += 1
+        if attempts["count"] < 3:
+            raise RuntimeError("database temporarily unavailable")
+        assert received == event
+
+    assert consumer.poll_once(handler) is True
+    assert attempts["count"] == 3
+    raw_consumer.commit.assert_called_once_with(message=message, asynchronous=False)
+
+
+def test_retry_waits_with_backoff(raw_consumer: MagicMock) -> None:
+    delays: list[float] = []
+    consumer = EventConsumer(
+        "localhost:9092",
+        "test-group",
+        ["orders.created"],
+        raw_consumer,
+        backoff_seconds=0.5,
+        sleeper=delays.append,
+    )
+    raw_consumer.poll.return_value = make_message(serialize_event(make_event()))
 
     def handler(_: EventEnvelope) -> None:
         raise RuntimeError("database write failed")
 
     with pytest.raises(RuntimeError):
         consumer.poll_once(handler)
+    assert delays == [0.5, 1.0]
     raw_consumer.commit.assert_not_called()
 
 
@@ -87,6 +149,7 @@ def test_invalid_message_does_not_commit(
         consumer.poll_once(handler)
     handler.assert_not_called()
     raw_consumer.commit.assert_not_called()
+    raw_consumer.poll.assert_called_once()
 
 
 def test_empty_poll(consumer: EventConsumer, raw_consumer: MagicMock) -> None:

@@ -89,9 +89,9 @@ If the offset were committed first, a crash could skip the business work forever
 
 ## Retry policy (Phase 6)
 
-- Transient failures (database unavailable, broker timeout): retry with backoff, default **3** attempts.
-- Permanent failures (invalid JSON, missing required fields, unknown event version): send to the dead-letter topic without looping.
-- After the retry limit: publish to the dead-letter topic, then commit the original offset so the consumer can move forward.
+- Transient failures (database unavailable, broker timeout): retry with backoff, default **3** attempts. Phase 6.1 implements these retries in `shared/events/consumer.py`.
+- Permanent failures (invalid JSON, missing required fields, unknown event version): do not retry. Sending them to the dead-letter topic comes in Phase 6.2.
+- After the retry limit: publish to the dead-letter topic, then commit the original offset so the consumer can move forward. Until Phase 6.2, the consumer still stops and leaves the offset uncommitted.
 
 There is no infinite retry loop.
 

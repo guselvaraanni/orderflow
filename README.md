@@ -2,7 +2,7 @@
 
 OrderFlow is a learning project for distributed backend engineering with FastAPI, PostgreSQL, and Apache Kafka.
 
-**Current status:** Phase 5.6 complete. A successful order is confirmed, an order with too little stock is cancelled, and a failed simulated payment cancels the order and releases the reserved stock.
+**Current status:** Phase 6.1 complete. Consumers retry a failed handler up to 3 times with backoff. Invalid events are not retried. Dead-letter topics come next.
 
 ## What this project teaches
 
@@ -202,7 +202,9 @@ docker exec orderflow-kafka /opt/kafka/bin/kafka-consumer-groups.sh --bootstrap-
 - `shared/events/producer.py` sends an event with a message key and waits for the broker to acknowledge it. It raises `PublishError` on failure.
 - `shared/events/consumer.py` reads an event, calls a handler, and commits the offset only after the handler succeeds.
 
-If an event is invalid or its handler fails, the consumer raises the error and leaves the offset uncommitted, so the event is delivered again after a restart. Retries and dead-letter topics are planned for Phase 6.
+If the handler fails, the consumer retries it up to 3 times and waits longer after each failure: 0.5 seconds, then 1 second. The offset is committed only after a successful attempt. If every attempt fails, the error is raised and the offset stays uncommitted, so the event is delivered again after a restart.
+
+An invalid event is a permanent failure. Retrying it cannot make the JSON valid, so the consumer raises immediately and does not call the handler. Dead-letter topics, which will let the consumer move past a poison message, come in Phase 6.2.
 
 ## Run the Order Service
 
@@ -592,7 +594,7 @@ Each service's tests use the PostgreSQL database in `TEST_DATABASE_URL`, apply t
 ## Current limitations
 
 - The Order Service publishes after committing the order. If that publish fails or the process crashes first, the order stays saved as `PENDING` without an event. Phase 7 addresses this with a transactional outbox.
-- Failed or invalid messages stop the consumer, and that service's `/health` then returns `503`. Retries and dead-letter topics come in Phase 6.
+- After 3 failed handler attempts, or after an invalid message, the consumer still stops and that service's `/health` returns `503`. Dead-letter topics come in Phase 6.2.
 - A redelivered event republishes its stored result with a new `event_id`, so later consumers must tolerate duplicates.
 - A rejection in which none of the products exists leaves no stored row. If such an event is redelivered after those product IDs are created, it is evaluated again.
 - Notifications are stored locally. No email or SMS provider is used.
@@ -601,4 +603,4 @@ Each service's tests use the PostgreSQL database in `TEST_DATABASE_URL`, apply t
 
 ## Next step
 
-Phase 6 adds retries, dead-letter topics, and processed-event tracking.
+Phase 6.2 adds dead-letter topics so a poison message can be stored and the consumer can continue. Later Phase 6 work adds processed-event tracking.
