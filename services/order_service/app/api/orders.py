@@ -4,7 +4,6 @@ from fastapi import APIRouter, Depends, Path, Query, status
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.kafka.publisher import Publisher, get_publisher, publish_order_created
 from app.schemas.order import (
     MAX_BIGINT,
     OrderCreate,
@@ -21,15 +20,10 @@ OrderId = Annotated[int, Path(gt=0, le=MAX_BIGINT)]
 
 
 @router.post("", response_model=OrderResponse, status_code=status.HTTP_201_CREATED)
-def create_order(
-    payload: OrderCreate,
-    db: DbSession,
-    publisher: Annotated[Publisher, Depends(get_publisher)],
-) -> OrderResponse:
+def create_order(payload: OrderCreate, db: DbSession) -> OrderResponse:
+    # The outbox publisher sends orders.created after this commit.
     order = order_service.create_order(db, payload)
-    response = OrderResponse.model_validate(order)
-    publish_order_created(publisher, db, order)
-    return response
+    return OrderResponse.model_validate(order)
 
 
 @router.get("", response_model=OrderListResponse)

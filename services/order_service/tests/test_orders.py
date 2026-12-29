@@ -10,7 +10,6 @@ from app.main import app
 from app.models import Order, OrderItem, OutboxEvent
 from app.schemas.order import OrderCreate, OrderItemCreate
 from app.services import order_service
-from shared.events.producer import PublishError
 from tests.client import ApiClient
 
 
@@ -235,16 +234,18 @@ def test_create_order_reports_unavailable_database(
     assert response.json() == {"detail": "Database unavailable"}
 
 
-def test_create_order_publishes_orders_created(
+def test_create_order_stores_orders_created_in_outbox(
     client: ApiClient, db: Session, order_payload: dict, publisher
 ) -> None:
     body = create(client, order_payload)
 
-    [(topic, event, key)] = publisher.published
-    assert topic == "orders.created"
-    assert key == body["id"]
-    assert event.event_type == "orders.created"
-    assert event.payload == {
+    outbox = db.scalar(
+        select(OutboxEvent).where(OutboxEvent.message_key == str(body["id"]))
+    )
+    assert publisher.published == []
+    assert outbox is not None
+    assert outbox.event_type == "orders.created"
+    assert outbox.payload["payload"] == {
         "order_id": body["id"],
         "customer_id": 42,
         "total_amount": "49.98",
@@ -253,36 +254,12 @@ def test_create_order_publishes_orders_created(
             {"product_id": 9, "quantity": 1, "unit_price": "10.00"},
         ],
     }
-    outbox = db.scalar(
-        select(OutboxEvent).where(OutboxEvent.message_key == str(body["id"]))
-    )
-    assert outbox is not None
-    assert outbox.event_id == event.event_id
-    assert outbox.published_at is not None
+    assert outbox.published_at is None
 
 
-def test_invalid_order_is_not_published(
-    client: ApiClient, db: Session, publisher
+def test_invalid_order_is_not_stored_in_outbox(
+    client: ApiClient, db: Session
 ) -> None:
     client.post("/api/v1/orders", json={})
 
-    assert publisher.published == []
     assert db.scalar(select(func.count()).select_from(OutboxEvent)) == 0
-
-
-def test_publish_failure_reports_saved_order(
-    client: ApiClient, db: Session, order_payload: dict, publisher
-) -> None:
-    publisher.error = PublishError("broker down")
-
-    response = client.post("/api/v1/orders", json=order_payload)
-
-    assert response.status_code == 503
-    order_id = response.json()["order_id"]
-    assert db.get(Order, order_id).status == "PENDING"
-    outbox = db.scalar(
-        select(OutboxEvent).where(OutboxEvent.message_key == str(order_id))
-    )
-    assert outbox is not None
-    assert outbox.event_type == "orders.created"
-    assert outbox.published_at is None

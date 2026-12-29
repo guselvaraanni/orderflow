@@ -1,33 +1,17 @@
-import logging
-from datetime import UTC, datetime
 from threading import Lock
 from typing import Protocol
 
-from sqlalchemy import select
-from sqlalchemy.orm import Session
-
 from app.config import get_settings
-from app.models import Order, OutboxEvent
+from app.models import Order
 from shared.events.envelope import EventEnvelope
 from shared.events.payloads import OrderCreatedPayload, OrderItemPayload, build_event
-from shared.events.producer import DeliveryInfo, EventProducer, PublishError
+from shared.events.producer import DeliveryInfo, EventProducer
 from shared.events.topics import ORDERS_CREATED
-
-logger = logging.getLogger(__name__)
 
 
 class Publisher(Protocol):
     def publish(self, topic: str, event: EventEnvelope, key: str | int) -> DeliveryInfo:
         ...
-
-
-class OrderPublishError(Exception):
-    def __init__(self, order_id: int) -> None:
-        super().__init__(
-            f"Order {order_id} was saved, but its {ORDERS_CREATED} event "
-            "could not be published"
-        )
-        self.order_id = order_id
 
 
 _producer: EventProducer | None = None
@@ -69,26 +53,3 @@ def build_order_created(order: Order) -> EventEnvelope:
             ],
         ),
     )
-
-
-def publish_order_created(publisher: Publisher, db: Session, order: Order) -> None:
-    # The request still publishes immediately. If that fails, the outbox
-    # publisher sends the stored row on a later poll.
-    row = db.scalar(
-        select(OutboxEvent).where(
-            OutboxEvent.event_type == ORDERS_CREATED,
-            OutboxEvent.message_key == str(order.id),
-        )
-    )
-    if row is None:
-        raise OrderPublishError(order.id)
-
-    event = EventEnvelope.model_validate(row.payload)
-    try:
-        publisher.publish(ORDERS_CREATED, event, key=order.id)
-    except PublishError as exc:
-        logger.error("Could not publish order id=%s: %s", order.id, exc)
-        raise OrderPublishError(order.id) from exc
-
-    row.published_at = datetime.now(UTC)
-    db.commit()

@@ -38,7 +38,6 @@ from sqlalchemy.orm import Session  # noqa: E402
 
 from app.config import DB_SCHEMA  # noqa: E402
 from app.database import SessionLocal, engine  # noqa: E402
-from app.kafka.publisher import get_publisher  # noqa: E402
 from app.main import app  # noqa: E402
 from shared.events.envelope import EventEnvelope  # noqa: E402
 from shared.events.producer import DeliveryInfo  # noqa: E402
@@ -79,12 +78,9 @@ class FakePublisher:
         return DeliveryInfo(topic, 0, len(self.published) - 1)
 
 
-@pytest.fixture(autouse=True)
-def publisher() -> Iterator[FakePublisher]:
-    fake = FakePublisher()
-    app.dependency_overrides[get_publisher] = lambda: fake
-    yield fake
-    app.dependency_overrides.pop(get_publisher, None)
+@pytest.fixture
+def publisher() -> FakePublisher:
+    return FakePublisher()
 
 
 @pytest.fixture(scope="session")

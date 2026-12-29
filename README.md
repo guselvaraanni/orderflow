@@ -2,7 +2,7 @@
 
 OrderFlow is a learning project for distributed backend engineering with FastAPI, PostgreSQL, and Apache Kafka.
 
-**Current status:** Phase 7.2 complete. A background publisher sends unpublished `outbox_events` rows to Kafka.
+**Current status:** Phase 7.3 complete. Creating an order stores `orders.created` in the outbox. The background publisher is the only sender of that event.
 
 ## What this project teaches
 
@@ -223,7 +223,7 @@ uvicorn app.main:app --reload --port 8000
 
 Interactive API docs: http://127.0.0.1:8000/docs
 
-Add `ORDER_CONSUMER_ENABLED=true` and `ORDER_OUTBOX_PUBLISHER_ENABLED=true` to `.env`, then start Kafka and run `python -m scripts.create_topics` before creating orders. The Order Service background consumer reads inventory and payment results and updates the order status. `payments.completed` moves the order to `CONFIRMED` and publishes `orders.confirmed`. `payments.failed` and `inventory.rejected` move it to `CANCELLED` and publish `orders.cancelled`. A failed payment also publishes `inventory.release`. The outbox publisher polls every second and sends any `orders.created` row whose `published_at` is still empty.
+Add `ORDER_CONSUMER_ENABLED=true` and `ORDER_OUTBOX_PUBLISHER_ENABLED=true` to `.env`, then start Kafka and run `python -m scripts.create_topics` before creating orders. The Order Service background consumer reads inventory and payment results and updates the order status. `payments.completed` moves the order to `CONFIRMED` and publishes `orders.confirmed`. `payments.failed` and `inventory.rejected` move it to `CANCELLED` and publish `orders.cancelled`. A failed payment also publishes `inventory.release`. Creating an order commits the order and its `orders.created` outbox row, then returns `201`. The outbox publisher polls every second and sends any row whose `published_at` is still empty. The create request no longer publishes to Kafka.
 
 ## Run the Inventory Service
 
@@ -333,7 +333,7 @@ The `notification-service` consumer reads `orders.confirmed` and `orders.cancell
 
 | Method | Path | Purpose | Status codes |
 | --- | --- | --- | --- |
-| `POST` | `/api/v1/orders` | Create an order with `PENDING` status and publish `orders.created`. | 201, 422, 503 |
+| `POST` | `/api/v1/orders` | Create an order with `PENDING` status and store `orders.created` in the outbox. | 201, 422, 503 |
 | `GET` | `/api/v1/orders` | List orders, newest first. Optional `customer_id`, `limit` (1-100, default 20), `offset`. | 200, 422, 503 |
 | `GET` | `/api/v1/orders/{order_id}` | Retrieve one order and its items. | 200, 404, 422, 503 |
 | `GET` | `/api/v1/orders/{order_id}/status` | Retrieve the current order status. | 200, 404, 422, 503 |
@@ -446,7 +446,7 @@ When Kafka cannot be reached, it returns `503 Service Unavailable`:
 | --- | --- |
 | 404 | The order does not exist: `{"detail": "Order 999 not found"}` |
 | 422 | The request failed validation. The body lists each invalid field. |
-| 503 | PostgreSQL is unavailable, Kafka is unavailable for `/health/kafka`, or an order's event could not be published. In the last case the body includes the saved `order_id`. |
+| 503 | PostgreSQL is unavailable, or Kafka is unavailable for `/health/kafka`. Creating an order still returns `201` when Kafka is down, because the event waits in the outbox. |
 
 ## Inventory Service API
 
@@ -548,7 +548,7 @@ Tables live in the `order_service` PostgreSQL schema.
 - `processed_events`: `event_id` primary key, `event_type`, and `processed_at`. The Order Service writes this row in the same transaction as the status change. A redelivery of that `event_id` does not update the order again. If the first delivery committed and then crashed before publishing, the redelivery can still republish from the stored order status.
 - `outbox_events`: identity primary key `id`, unique `event_id`, `event_type`, `message_key`, JSON `payload`, `created_at`, and nullable `published_at`. Creating an order inserts the `orders.created` envelope here in the same transaction as the order.
 
-The order, its items, and the outbox event are inserted in one database transaction. The create request still publishes `orders.created` immediately after that commit. If publishing fails, the outbox row stays unpublished and the background publisher sends it later.
+The order, its items, and the outbox event are inserted in one database transaction. The background publisher is the only sender of `orders.created`. If Kafka is unavailable, the create request still returns `201` and the unpublished row is sent on a later poll.
 
 ## Inventory Service data model
 
@@ -618,7 +618,7 @@ Each service's tests use the PostgreSQL database in `TEST_DATABASE_URL`, apply t
 
 ## Current limitations
 
-- Creating an order still publishes `orders.created` in the request after the outbox commit. Phase 7.3 moves that send onto the background publisher. Result events such as `orders.confirmed` are still published after their status commit.
+- Result events such as `orders.confirmed` are still published after their status commit. Phase 7.4 stores those events in the outbox as well.
 - If a dead-letter publish fails, the consumer still stops and that service's `/health` returns `503`. The original offset stays uncommitted so the poison message is not lost.
 - A redelivered event can still republish a stored result with a new `event_id`, so later consumers must tolerate duplicates.
 - A rejection in which none of the products exists still leaves no reservation row. The Inventory Service now records that `event_id`, so a later redelivery republishes `unknown_product` instead of evaluating the order again.
@@ -628,4 +628,4 @@ Each service's tests use the PostgreSQL database in `TEST_DATABASE_URL`, apply t
 
 ## Next step
 
-Phase 7.3 stops publishing `orders.created` in the create-order request. The outbox publisher becomes the only sender of that event.
+Phase 7.4 stores Order Service result events (`orders.confirmed`, `orders.cancelled`, and `inventory.release`) in the outbox.

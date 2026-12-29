@@ -13,7 +13,7 @@ from app.config import get_settings
 from app.database import get_db
 from app.kafka.health import check_kafka
 from app.kafka.outbox import OutboxPublisher
-from app.kafka.publisher import OrderPublishError, close_publisher
+from app.kafka.publisher import close_publisher
 from app.kafka.worker import OrderWorker
 from app.services.order_service import OrderNotFoundError
 from shared.logging.setup import configure_logging
@@ -51,14 +51,6 @@ app = FastAPI(
     lifespan=lifespan,
 )
 app.include_router(orders_router)
-
-
-@app.exception_handler(OrderPublishError)
-def handle_publish_error(_: Request, exc: OrderPublishError) -> JSONResponse:
-    return JSONResponse(
-        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-        content={"detail": str(exc), "order_id": exc.order_id},
-    )
 
 
 @app.exception_handler(OrderNotFoundError)
