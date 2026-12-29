@@ -130,16 +130,13 @@ def test_failed_event_is_published_to_dead_letter_topic(
         raise RuntimeError("simulated processing failure")
 
     try:
-        with pytest.raises(RuntimeError, match="simulated processing failure"):
-            assert consume_one(consumer, fail)
+        assert consume_one(consumer, fail)
     finally:
         consumer.close()
 
-    replay_group = f"replay-{uuid4().hex[:8]}"
     seen: list[EventEnvelope] = []
-    replayed: list[EventEnvelope] = []
     dlq_consumer = EventConsumer(broker, dlq_group, [dlq], backoff_seconds=0)
-    replay = EventConsumer(broker, replay_group, [topic], backoff_seconds=0)
+    replay = EventConsumer(broker, group, [topic], backoff_seconds=0)
     try:
         assert consume_one(dlq_consumer, seen.append)
         dead_letter = seen[0]
@@ -152,14 +149,45 @@ def test_failed_event_is_published_to_dead_letter_topic(
         )
         assert restored.event_id == event.event_id
 
-        # Phase 6.2 still leaves the original offset uncommitted.
-        assert consume_one(replay, replayed.append)
-        assert replayed[0].event_id == event.event_id
+        # The original offset was committed after the dead-letter publish.
+        assert consume_one(replay, lambda _: None, timeout=3.0) is False
     finally:
         dlq_consumer.close()
         replay.close()
         delete_consumer_group(broker, group)
         delete_consumer_group(broker, dlq_group)
-        delete_consumer_group(broker, replay_group)
         delete_topic(broker, topic)
         delete_topic(broker, dlq)
+
+
+def test_consumer_continues_after_dead_letter(
+    broker: str, producer: EventProducer
+) -> None:
+    topic = f"orderflow.test.{uuid4().hex[:8]}"
+    dlq = dead_letter_topic(topic)
+    assert create_topics(broker, [topic, dlq], partitions=1) == [topic, dlq]
+    poison = make_event(4004)
+    good = make_event(4005)
+    producer.publish(topic, poison, key=4004)
+    producer.publish(topic, good, key=4005)
+    group = f"test-{uuid4().hex[:8]}"
+    handled: list[EventEnvelope] = []
+
+    def handler(received: EventEnvelope) -> None:
+        if received.event_id == poison.event_id:
+            raise RuntimeError("simulated processing failure")
+        handled.append(received)
+
+    consumer = EventConsumer(
+        broker, group, [topic], backoff_seconds=0, dead_letter_producer=producer
+    )
+    try:
+        assert consume_one(consumer, handler)
+        assert consume_one(consumer, handler)
+    finally:
+        consumer.close()
+        delete_consumer_group(broker, group)
+        delete_topic(broker, topic)
+        delete_topic(broker, dlq)
+
+    assert [event.event_id for event in handled] == [good.event_id]

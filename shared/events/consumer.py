@@ -81,28 +81,25 @@ class EventConsumer:
             event = deserialize_event(message.value())
         except InvalidEventError as exc:
             # Invalid JSON or a broken envelope cannot succeed on retry.
-            self._publish_dead_letter(
+            return self._dead_letter_and_commit(
                 message,
                 retry_count=0,
                 failure_reason=str(exc),
                 original_event=None,
+                error=exc,
             )
-            raise
 
         try:
             self._handle_with_retries(handler, event, message)
         except Exception as exc:
-            self._publish_dead_letter(
+            return self._dead_letter_and_commit(
                 message,
                 retry_count=self.max_attempts,
                 failure_reason=str(exc),
                 original_event=event,
+                error=exc,
             )
-            raise
 
-        # If handling raises, the offset stays uncommitted and Kafka
-        # delivers this message again after a restart. Phase 6.3 commits
-        # the offset after a successful dead-letter publish.
         self._consumer.commit(message=message, asynchronous=False)
         return True
 
@@ -140,16 +137,22 @@ class EventConsumer:
                 if delay:
                     self._sleeper(delay)
 
-    def _publish_dead_letter(
+    def _dead_letter_and_commit(
         self,
         message: Any,
         *,
         retry_count: int,
         failure_reason: str,
         original_event: EventEnvelope | None,
-    ) -> None:
+        error: Exception,
+    ) -> bool:
+        # Without a dead-letter producer, keep the old safety rule: raise
+        # and leave the offset uncommitted.
         if self._dead_letter_producer is None:
-            return
+            raise error
+
+        # Commit only after the poison message is stored. If this publish
+        # fails, the original offset stays uncommitted.
         info = publish_dead_letter(
             self._dead_letter_producer,
             message,
@@ -165,6 +168,8 @@ class EventConsumer:
             info.partition,
             info.offset,
         )
+        self._consumer.commit(message=message, asynchronous=False)
+        return True
 
     def run(self, handler: EventHandler, timeout: float = 1.0) -> None:
         self._running = True

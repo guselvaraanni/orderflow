@@ -172,8 +172,7 @@ def test_failed_handler_is_copied_to_dead_letter_topic(
     def handler(_: EventEnvelope) -> None:
         raise RuntimeError("database write failed")
 
-    with pytest.raises(RuntimeError, match="database write failed"):
-        consumer.poll_once(handler)
+    assert consumer.poll_once(handler) is True
 
     producer.publish.assert_called_once()
     topic, dead_letter, key = (
@@ -188,7 +187,7 @@ def test_failed_handler_is_copied_to_dead_letter_topic(
     assert dead_letter.payload["retry_count"] == 3
     assert dead_letter.payload["failure_reason"] == "database write failed"
     assert dead_letter.payload["original_event"]["event_id"] == str(event.event_id)
-    raw_consumer.commit.assert_not_called()
+    raw_consumer.commit.assert_called_once()
 
 
 def test_invalid_message_is_copied_to_dead_letter_topic(
@@ -207,8 +206,7 @@ def test_invalid_message_is_copied_to_dead_letter_topic(
     )
     handler = MagicMock()
 
-    with pytest.raises(InvalidEventError):
-        consumer.poll_once(handler)
+    assert consumer.poll_once(handler) is True
 
     handler.assert_not_called()
     producer.publish.assert_called_once()
@@ -216,6 +214,29 @@ def test_invalid_message_is_copied_to_dead_letter_topic(
     assert dead_letter.payload["retry_count"] == 0
     assert dead_letter.payload["original_event"] is None
     assert dead_letter.payload["original_value"] == "not json"
+    raw_consumer.commit.assert_called_once()
+
+
+def test_failed_dead_letter_publish_does_not_commit(
+    raw_consumer: MagicMock,
+) -> None:
+    raw_consumer.poll.return_value = make_message(serialize_event(make_event()))
+    producer = MagicMock()
+    producer.publish.side_effect = PublishError("broker unavailable")
+    consumer = EventConsumer(
+        "localhost:9092",
+        "test-group",
+        ["orders.created"],
+        raw_consumer,
+        backoff_seconds=0,
+        dead_letter_producer=producer,
+    )
+
+    def handler(_: EventEnvelope) -> None:
+        raise RuntimeError("database write failed")
+
+    with pytest.raises(PublishError, match="broker unavailable"):
+        consumer.poll_once(handler)
     raw_consumer.commit.assert_not_called()
 
 

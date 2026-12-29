@@ -89,11 +89,13 @@ If the process crashes after the database commit and before the offset commit, K
 
 If the offset were committed first, a crash could skip the business work forever.
 
+The exception is a poison message. After it is stored on the dead-letter topic, the original offset is committed so later messages can be processed.
+
 ## Retry policy (Phase 6)
 
 - Transient failures (database unavailable, broker timeout): retry with backoff, default **3** attempts. Phase 6.1 implements these retries in `shared/events/consumer.py`.
 - Permanent failures (invalid JSON, missing required fields, unknown event version): do not retry. Phase 6.2 copies them to the dead-letter topic.
-- After the retry limit: Phase 6.2 publishes the failed message to the dead-letter topic. The original offset stays uncommitted and the consumer still stops. Phase 6.3 commits that offset so the consumer can move forward.
+- After the retry limit: publish the failed message to the dead-letter topic, then commit the original offset so the consumer can move forward. If the dead-letter publish fails, the original offset stays uncommitted.
 
 There is no infinite retry loop.
 

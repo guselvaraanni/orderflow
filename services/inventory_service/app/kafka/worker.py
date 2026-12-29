@@ -44,9 +44,9 @@ class InventoryWorker:
             while not self._stop.is_set():
                 consumer.poll_once(handler)
         except Exception as exc:
-            # Stop instead of moving past a failed message. The poison
-            # message is copied to a dead-letter topic first. Phase 6.3
-            # commits the original offset so the consumer can continue.
+            # Stop only when processing cannot continue, for example if
+            # the dead-letter publish fails. A stored poison message no
+            # longer blocks later orders.
             self.error = str(exc)
             logger.exception("Inventory consumer stopped after a failure")
         finally:
