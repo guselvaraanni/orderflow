@@ -1,3 +1,4 @@
 from app.models.notification import Notification
+from app.models.processed_event import ProcessedEvent
 
-__all__ = ["Notification"]
+__all__ = ["Notification", "ProcessedEvent"]

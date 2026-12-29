@@ -55,7 +55,10 @@ def clean_tables() -> Iterator[None]:
     yield
     with engine.begin() as connection:
         connection.execute(
-            text(f"TRUNCATE {DB_SCHEMA}.notifications RESTART IDENTITY CASCADE")
+            text(
+                f"TRUNCATE {DB_SCHEMA}.processed_events, {DB_SCHEMA}.notifications "
+                "RESTART IDENTITY CASCADE"
+            )
         )
 
 

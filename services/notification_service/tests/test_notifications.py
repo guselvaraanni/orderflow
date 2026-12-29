@@ -3,7 +3,7 @@ from sqlalchemy import func, select
 
 from app.database import SessionLocal
 from app.kafka.handlers import FinalOrderHandler
-from app.models import Notification
+from app.models import Notification, ProcessedEvent
 from shared.events.envelope import EventEnvelope, InvalidEventError
 from tests.client import ApiClient
 
@@ -61,6 +61,9 @@ def test_duplicate_event_creates_one_notification(db, handler) -> None:
     handler(event)
 
     assert db.scalar(select(func.count()).select_from(Notification)) == 1
+    stored = db.get(ProcessedEvent, event.event_id)
+    assert stored is not None
+    assert stored.event_type == "orders.confirmed"
 
 
 def test_list_filters_by_order(handler, client: ApiClient) -> None:

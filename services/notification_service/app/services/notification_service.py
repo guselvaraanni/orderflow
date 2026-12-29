@@ -5,7 +5,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.models import Notification
+from app.models import Notification, ProcessedEvent
 
 logger = logging.getLogger(__name__)
 
@@ -39,8 +39,18 @@ def record_notification(
     order_status: str,
     reason: str | None,
 ) -> Notification:
+    if db.get(ProcessedEvent, event_id) is not None:
+        existing = db.scalar(
+            select(Notification).where(Notification.event_id == event_id)
+        )
+        logger.info("Notification for event_id=%s already recorded", event_id)
+        if existing is None:
+            raise RuntimeError(f"Processed event {event_id} has no notification")
+        return existing
+
     existing = db.scalar(select(Notification).where(Notification.event_id == event_id))
     if existing is not None:
+        db.add(ProcessedEvent(event_id=event_id, event_type=event_type))
         db.commit()
         logger.info("Notification for event_id=%s already recorded", event_id)
         return existing
@@ -56,15 +66,18 @@ def record_notification(
     )
     try:
         db.add(notification)
+        db.add(ProcessedEvent(event_id=event_id, event_type=event_type))
         db.commit()
     except IntegrityError:
         db.rollback()
         existing = db.scalar(
             select(Notification).where(Notification.event_id == event_id)
         )
-        db.commit()
         if existing is None:
             raise
+        if db.get(ProcessedEvent, event_id) is None:
+            db.add(ProcessedEvent(event_id=event_id, event_type=event_type))
+            db.commit()
         return existing
 
     logger.info(

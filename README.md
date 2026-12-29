@@ -2,7 +2,7 @@
 
 OrderFlow is a learning project for distributed backend engineering with FastAPI, PostgreSQL, and Apache Kafka.
 
-**Current status:** Phase 6.6 complete. The Payment Service records each handled `event_id` in `processed_events` and reuses the stored simulated payment when that event is redelivered.
+**Current status:** Phase 6 complete. Consumers retry transient failures, copy poison messages to dead-letter topics, and ignore a redelivered `event_id` through `processed_events`.
 
 ## What this project teaches
 
@@ -299,9 +299,11 @@ alembic upgrade head
 uvicorn app.main:app --port 8003
 ```
 
+If the Notification Service was migrated before Phase 6.7, run `alembic upgrade head` again so `processed_events` is created.
+
 Interactive API docs: http://127.0.0.1:8003/docs
 
-The `notification-service` consumer reads `orders.confirmed` and `orders.cancelled`. Each event ID is stored once, so a repeated event does not create a second notification.
+The `notification-service` consumer reads `orders.confirmed` and `orders.cancelled`. Each event ID is stored once in `notifications` and in `processed_events`, so a repeated event does not create a second notification.
 
 ## Notification Service API
 
@@ -561,6 +563,12 @@ Tables live in the `inventory_service` PostgreSQL schema.
 
 `payment_service.processed_events` has `event_id` as the primary key, plus `event_type` and `processed_at`. The Payment Service writes this row in the same transaction as the simulated payment. A redelivery of that `event_id` does not create a second payment. It can still republish the stored result if the first publish failed.
 
+## Notification Service data model
+
+`notification_service.notifications` stores one row per final order event. `event_id` is unique.
+
+`notification_service.processed_events` has `event_id` as the primary key, plus `event_type` and `processed_at`. The Notification Service writes this row in the same transaction as the notification. A redelivery of that `event_id` does not create a second notification.
+
 ## Check the full order lifecycle
 
 Start Kafka, apply each service's migrations, and run the four services. Each `/health` response should report `consumer` as `running`. Ports 8000 to 8003 are the defaults. If another application already uses those ports, start OrderFlow on free ports and point the check at them:
@@ -610,7 +618,7 @@ Each service's tests use the PostgreSQL database in `TEST_DATABASE_URL`, apply t
 
 - The Order Service publishes after committing the order. If that publish fails or the process crashes first, the order stays saved as `PENDING` without an event. Phase 7 addresses this with a transactional outbox.
 - If a dead-letter publish fails, the consumer still stops and that service's `/health` returns `503`. The original offset stays uncommitted so the poison message is not lost.
-- The Order, Inventory, and Payment services ignore a redelivered `event_id` for business updates. Notification still relies on its unique `event_id`, and a redelivered event can still republish a stored result with a new `event_id`.
+- A redelivered event can still republish a stored result with a new `event_id`, so later consumers must tolerate duplicates.
 - A rejection in which none of the products exists still leaves no reservation row. The Inventory Service now records that `event_id`, so a later redelivery republishes `unknown_product` instead of evaluating the order again.
 - Notifications are stored locally. No email or SMS provider is used.
 - The client supplies `unit_price`. In a production system the price would come from a trusted catalog.
@@ -618,4 +626,4 @@ Each service's tests use the PostgreSQL database in `TEST_DATABASE_URL`, apply t
 
 ## Next step
 
-Phase 6.7 adds `processed_events` to the Notification Service.
+Phase 7 adds a transactional outbox so a saved order cannot lose its `orders.created` event.

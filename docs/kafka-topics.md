@@ -26,7 +26,7 @@ Replication factor: **1** for a single local broker.
 
 | Field | Purpose |
 | --- | --- |
-| `event_id` | Unique UUID for this event instance. Consumers store it in `processed_events` so a redelivery is ignored. |
+| `event_id` | Unique UUID for this event instance. Each consumer stores it in `processed_events` so a redelivery is ignored. |
 | `event_type` | Business name. Matches the topic for business events. The demo and tests reuse `orders.created` on temporary topics. |
 | `event_version` | Schema version. Start at `1`. |
 | `occurred_at` | UTC ISO-8601 timestamp of when the producing service accepted the business fact. |
