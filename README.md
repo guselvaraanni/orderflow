@@ -2,7 +2,22 @@
 
 OrderFlow is a learning project for distributed backend engineering with FastAPI, PostgreSQL, and Apache Kafka.
 
-**Current status:** Phase 9.3 complete. Sequence diagrams show the successful order, inventory rejection, and payment-failure compensation flows.
+**Current status:** Complete. The four services, Kafka workflow, tests, and diagrams are in place.
+
+## Contents
+
+- [What this project teaches](#what-this-project-teaches)
+- [Design documents](#design-documents)
+- [Current layout](#current-layout)
+- [Environment configuration](#environment-configuration)
+- [Setup](#setup)
+- [Run Kafka locally](#run-kafka-locally)
+- [Kafka topics and a test event](#kafka-topics-and-a-test-event)
+- [Run the services](#run-the-services)
+- [APIs and data models](#api-reference)
+- [Check the full order lifecycle](#check-the-full-order-lifecycle)
+- [Tests](#tests)
+- [Current limitations](#current-limitations)
 
 ## What this project teaches
 
@@ -10,12 +25,23 @@ When a customer places an order, inventory, payment, confirmation, and notificat
 
 OrderFlow splits the work across four services:
 
-- Order Service (implemented)
-- Inventory Service (implemented)
-- Payment Service (implemented as a simulation)
-- Notification Service (implemented)
+- Order Service
+- Inventory Service
+- Payment Service (local simulation)
+- Notification Service
 
-The services own their own data and will communicate asynchronously through Kafka.
+Each service owns its own PostgreSQL schema. The services communicate asynchronously through Kafka.
+
+The implementation covers:
+
+- REST APIs with FastAPI, Pydantic, SQLAlchemy 2.x, and Alembic
+- Kafka producers, consumers, consumer groups, and per-order message keys
+- A choreography saga: inventory reservation, simulated payment, confirmation or cancellation, and compensation
+- A transactional outbox on the Order Service
+- At-least-once delivery, retries, dead-letter topics, and idempotent consumers
+- Row locks for concurrent reservation, release, restock, and order-status updates
+
+The Payment Service is a local simulation. It does not connect to a payment provider, needs no API key, and does not accept or store card or bank details.
 
 ## Design documents
 
@@ -51,22 +77,16 @@ orderflow/
                 api/             HTTP routes
                 schemas/         Request and response models
                 services/        Order business logic
-                models/          orders and order_items tables
-                kafka/           Kafka health check, orders.created publisher, outbox publisher
+                models/          orders, order_items, processed_events, outbox_events
+                kafka/           Consumer, result handlers, outbox publisher, Kafka health
             alembic/             Database migrations
             alembic.ini
             tests/
             pytest.ini
             requirements.txt
-        inventory_service/
-            app/                 Same layout as the Order Service
-            alembic/
-            alembic.ini
-            tests/
-            pytest.ini
-            requirements.txt
-        payment_service/         Same layout as the Inventory Service
-        notification_service/    Same layout as the Payment Service
+        inventory_service/       Products, stock, reservations, Kafka consumer
+        payment_service/         Simulated payments and Kafka consumer
+        notification_service/    Stored notifications and Kafka consumer
     shared/
         events/              Event envelope, payloads, topics, connection, producer, consumer, dead letter
         logging/             Logging setup
@@ -108,7 +128,7 @@ Copy `.env.example` to `.env` at the repository root. `.env` is ignored by Git.
 
 ## Setup
 
-Requires Python 3.11 or newer and a running PostgreSQL server.
+Requires Python 3.11 or newer, a running PostgreSQL server, and Docker Desktop for local Kafka.
 
 Create the runtime and test databases:
 
@@ -122,19 +142,29 @@ Then, from the repository root in PowerShell:
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
 pip install -r services\order_service\requirements.txt
 Copy-Item .env.example .env
 # Edit .env with your PostgreSQL username and password.
 ```
 
-Apply migrations:
+The four services use the same Python packages. `requirements.txt` adds the shared Kafka scripts and the root test dependencies.
+
+Apply each service's migrations from that service folder:
 
 ```powershell
 cd services\order_service
 alembic upgrade head
+cd ..\inventory_service
+alembic upgrade head
+cd ..\payment_service
+alembic upgrade head
+cd ..\notification_service
+alembic upgrade head
+cd ..\..
 ```
 
-This creates the `order_service` schema, the `orders`, `order_items`, `processed_events`, and `outbox_events` tables, and an `alembic_version` table inside that same schema. If the Order Service was migrated before Phase 7.1, run `alembic upgrade head` again.
+Each command creates that service's schema and tables, plus an `alembic_version` table inside the same schema. `alembic upgrade head` is safe to run again.
 
 ## Run Kafka locally
 
@@ -190,7 +220,7 @@ Inspect the broker logs with `docker logs orderflow-kafka`.
 
 ## Kafka topics and a test event
 
-Run these commands from the repository root with the virtual environment active. If you have not installed the Order Service dependencies, run `pip install -r requirements.txt` first.
+Run these commands from the repository root with the virtual environment active.
 
 ```powershell
 python -m scripts.check_kafka
@@ -226,33 +256,50 @@ Inspect a dead-letter topic:
 docker exec -it orderflow-kafka /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server localhost:9092 --topic orders.created.dlq --from-beginning
 ```
 
-## Run the Order Service
+## Run the services
 
-From `services\order_service`:
+Start Kafka and create the topics first. Then open four terminals at the repository root, activate the virtual environment in each one, and start one service per terminal.
+
+Order Service, from `services\order_service`:
 
 ```powershell
 uvicorn app.main:app --reload --port 8000
 ```
 
-Interactive API docs: http://127.0.0.1:8000/docs
-
-Add `ORDER_CONSUMER_ENABLED=true` and `ORDER_OUTBOX_PUBLISHER_ENABLED=true` to `.env`, then start Kafka and run `python -m scripts.create_topics` before creating orders. The Order Service background consumer reads inventory and payment results and updates the order status. `payments.completed` moves the order to `CONFIRMED` and stores `orders.confirmed` in the outbox. `payments.failed` and `inventory.rejected` move it to `CANCELLED` and store `orders.cancelled`. A failed payment also stores `inventory.release`. Creating an order commits the order and its `orders.created` outbox row, then returns `201`. The outbox publisher polls every second and sends any row whose `published_at` is still empty.
-
-## Run the Inventory Service
-
-Open a second terminal at the repository root:
+Inventory Service, from `services\inventory_service`:
 
 ```powershell
-.\.venv\Scripts\Activate.ps1
-pip install -r services\inventory_service\requirements.txt
-cd services\inventory_service
-alembic upgrade head
 uvicorn app.main:app --port 8001
 ```
 
-If the Inventory Service was migrated before Phase 6.5, run `alembic upgrade head` again so `processed_events` is created.
+Payment Service, from `services\payment_service`:
 
-Interactive API docs: http://127.0.0.1:8001/docs
+```powershell
+uvicorn app.main:app --port 8002
+```
+
+Notification Service, from `services\notification_service`:
+
+```powershell
+uvicorn app.main:app --port 8003
+```
+
+Interactive API docs:
+
+- Order Service: http://127.0.0.1:8000/docs
+- Inventory Service: http://127.0.0.1:8001/docs
+- Payment Service: http://127.0.0.1:8002/docs
+- Notification Service: http://127.0.0.1:8003/docs
+
+If another application already uses ports 8000 to 8003, start OrderFlow on free ports such as 8100 to 8103.
+
+Each `/health` response should report `consumer` as `running`. The Order Service `/health` response should also report `outbox` as `running`.
+
+### Order Service
+
+The Order Service background consumer reads inventory and payment results and updates the order status. `payments.completed` moves the order to `CONFIRMED` and stores `orders.confirmed` in the outbox. `payments.failed` and `inventory.rejected` move it to `CANCELLED` and store `orders.cancelled`. A failed payment also stores `inventory.release`. Creating an order commits the order and its `orders.created` outbox row, then returns `201`. The outbox publisher polls every second and sends any row whose `published_at` is still empty.
+
+### Inventory Service
 
 The service starts a background consumer in the `inventory-service` group. When an `orders.created` event arrives:
 
@@ -270,21 +317,9 @@ docker exec -it orderflow-kafka /opt/kafka/bin/kafka-console-consumer.sh --boots
 docker exec orderflow-kafka /opt/kafka/bin/kafka-consumer-groups.sh --bootstrap-server localhost:9092 --describe --group inventory-service
 ```
 
-## Run the Payment Service
+### Payment Service
 
-The Payment Service is a local simulation. It does not connect to a payment provider, needs no API key, and does not accept or store card or bank details. A payment record contains only IDs, the order amount, a status, and a simulated failure reason.
-
-```powershell
-.\.venv\Scripts\Activate.ps1
-cd services\payment_service
-alembic upgrade head
-uvicorn app.main:app --port 8002
-```
-
-If the Payment Service was migrated before Phase 6.6, run `alembic upgrade head` again so `processed_events` is created.
-
-
-Interactive API docs: http://127.0.0.1:8002/docs
+The Payment Service is a local simulation. A payment record contains only IDs, the order amount, a status, and a simulated failure reason.
 
 | Mode | Behavior |
 | --- | --- |
@@ -302,22 +337,15 @@ uvicorn app.main:app --port 8002
 
 The `payment-service` consumer reads `inventory.reserved`, stores one simulated payment for the order, and publishes `payments.completed` or `payments.failed`. A repeated event reuses the stored payment.
 
-## Run the Notification Service
+### Notification Service
 
 The Notification Service records order outcomes in PostgreSQL. It does not send email or SMS.
 
-```powershell
-.\.venv\Scripts\Activate.ps1
-cd services\notification_service
-alembic upgrade head
-uvicorn app.main:app --port 8003
-```
-
-If the Notification Service was migrated before Phase 6.7, run `alembic upgrade head` again so `processed_events` is created.
-
-Interactive API docs: http://127.0.0.1:8003/docs
-
 The `notification-service` consumer reads `orders.confirmed` and `orders.cancelled`. Each event ID is stored once in `notifications` and in `processed_events`, so a repeated event does not create a second notification.
+
+## API reference
+
+Each service exposes its own HTTP API. The examples below use the default ports 8000 to 8003.
 
 ## Notification Service API
 
@@ -552,6 +580,21 @@ Response `201 Created`:
 
 `GET /api/v1/payments?status=FAILED` returns `{"items": [...], "total": 1, "limit": 20, "offset": 0}`.
 
+## Sample requests
+
+Create a product, place an order, and read the later status:
+
+```powershell
+Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8001/api/v1/products -ContentType "application/json" -Body '{"sku":"KB-01","name":"Keyboard","initial_quantity":5}'
+Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/api/v1/orders -ContentType "application/json" -Body '{"customer_id":42,"items":[{"product_id":1,"quantity":2,"unit_price":"19.99"}]}'
+Invoke-RestMethod http://127.0.0.1:8000/api/v1/orders/1/status
+Invoke-RestMethod http://127.0.0.1:8001/api/v1/inventory/1
+Invoke-RestMethod http://127.0.0.1:8002/api/v1/payments/1
+Invoke-RestMethod "http://127.0.0.1:8003/api/v1/notifications?order_id=1"
+```
+
+The create-order call returns `PENDING`. After the consumers catch up, the status should become `CONFIRMED` when payment simulation is in `success` mode.
+
 ## Order Service data model
 
 Tables live in the `order_service` PostgreSQL schema.
@@ -621,9 +664,16 @@ pytest -v
 
 Integration tests create and delete a temporary topic. They are skipped if Kafka is not running. Use `pytest -m "not integration"` to run only the unit tests.
 
-Service tests, from any service folder:
+Service tests, from each service folder:
 
 ```powershell
+cd services\order_service
+pytest -v
+cd ..\inventory_service
+pytest -v
+cd ..\payment_service
+pytest -v
+cd ..\notification_service
 pytest -v
 ```
 
@@ -631,14 +681,10 @@ Each service's tests use the PostgreSQL database in `TEST_DATABASE_URL`, apply t
 
 ## Current limitations
 
-- Inventory and Payment still publish their result events after committing their own database work. Phase 7 applies the transactional outbox to the Order Service.
+- Inventory and Payment still publish their result events after committing their own database work. The transactional outbox is implemented on the Order Service.
 - If a dead-letter publish fails, the consumer still stops and that service's `/health` returns `503`. The original offset stays uncommitted so the poison message is not lost.
 - A redelivered Inventory or Payment event can still republish a stored result with a new `event_id`, so later consumers must tolerate duplicates.
-- A rejection in which none of the products exists still leaves no reservation row. The Inventory Service now records that `event_id`, so a later redelivery republishes `unknown_product` instead of evaluating the order again.
+- A rejection in which none of the products exists still leaves no reservation row. The Inventory Service records that `event_id`, so a later redelivery republishes `unknown_product` instead of evaluating the order again.
 - Notifications are stored locally. No email or SMS provider is used.
 - The client supplies `unit_price`. In a production system the price would come from a trusted catalog.
 - There is no authentication.
-
-## Next step
-
-Phase 9.4 is the final README pass.
