@@ -2,7 +2,7 @@ import pytest
 
 from app.database import SessionLocal
 from app.kafka.handlers import OrderResultHandler
-from app.models import Order
+from app.models import Order, ProcessedEvent
 from app.services.order_service import OrderNotFoundError
 from shared.events.envelope import EventEnvelope, InvalidEventError
 from tests.client import ApiClient
@@ -121,6 +121,20 @@ def test_duplicate_completed_event_is_ignored(
     handler(completed(order_id))
 
     assert status_of(db, order_id) == "CONFIRMED"
+
+
+def test_redelivered_completed_event_does_not_change_status(
+    client: ApiClient, db, order_payload: dict, handler: OrderResultHandler
+) -> None:
+    order_id = create_order(client, order_payload)
+    event = completed(order_id)
+    handler(event)
+    handler(event)
+
+    assert status_of(db, order_id) == "CONFIRMED"
+    stored = db.get(ProcessedEvent, event.event_id)
+    assert stored is not None
+    assert stored.event_type == "payments.completed"
 
 
 def test_failed_payment_does_not_undo_confirmation(

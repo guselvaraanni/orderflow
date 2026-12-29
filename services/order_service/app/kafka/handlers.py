@@ -53,7 +53,9 @@ class OrderResultHandler:
                 event, INVENTORY_RESERVED, InventoryReservedPayload
             )
             with self._session_factory() as db:
-                mark_inventory_reserved(db, reserved.order_id)
+                mark_inventory_reserved(
+                    db, reserved.order_id, event.event_id, event.event_type
+                )
             return
 
         if event.event_type == INVENTORY_REJECTED:
@@ -62,7 +64,11 @@ class OrderResultHandler:
             )
             with self._session_factory() as db:
                 order = mark_inventory_rejected(
-                    db, rejected.order_id, rejected.reason
+                    db,
+                    rejected.order_id,
+                    rejected.reason,
+                    event.event_id,
+                    event.event_type,
                 )
             if order.status == "CANCELLED":
                 self._publish_cancelled(order.id, order.customer_id, rejected.reason)
@@ -73,7 +79,9 @@ class OrderResultHandler:
                 event, PAYMENTS_COMPLETED, PaymentCompletedPayload
             )
             with self._session_factory() as db:
-                order = mark_payment_completed(db, completed.order_id)
+                order = mark_payment_completed(
+                    db, completed.order_id, event.event_id, event.event_type
+                )
             if order.status == "CONFIRMED":
                 confirmed_event = build_event(
                     ORDERS_CONFIRMED,
@@ -88,7 +96,13 @@ class OrderResultHandler:
 
         failed = parse_payload(event, PAYMENTS_FAILED, PaymentFailedPayload)
         with self._session_factory() as db:
-            order = mark_payment_failed(db, failed.order_id, failed.reason)
+            order = mark_payment_failed(
+                db,
+                failed.order_id,
+                failed.reason,
+                event.event_id,
+                event.event_type,
+            )
 
         # A confirmed order keeps its reservation. Any other failed payment
         # means stock was reserved and must be returned.

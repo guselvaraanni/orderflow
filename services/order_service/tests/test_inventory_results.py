@@ -2,7 +2,7 @@ import pytest
 
 from app.database import SessionLocal
 from app.kafka.handlers import OrderResultHandler
-from app.models import Order
+from app.models import Order, ProcessedEvent
 from app.services.order_service import OrderNotFoundError
 from shared.events.envelope import EventEnvelope, InvalidEventError
 from tests.client import ApiClient
@@ -107,6 +107,22 @@ def test_duplicate_reserved_event_is_ignored(
     order = db.get(Order, order_id)
     assert order is not None
     assert order.status == "INVENTORY_RESERVED"
+
+
+def test_redelivered_reserved_event_is_ignored(
+    client: ApiClient, db, order_payload: dict, handler: OrderResultHandler
+) -> None:
+    order_id = create_order(client, order_payload)
+    event = reserved(order_id)
+    handler(event)
+    handler(event)
+
+    order = db.get(Order, order_id)
+    assert order is not None
+    assert order.status == "INVENTORY_RESERVED"
+    stored = db.get(ProcessedEvent, event.event_id)
+    assert stored is not None
+    assert stored.event_type == "inventory.reserved"
 
 
 def test_rejection_does_not_undo_a_reservation(
