@@ -13,6 +13,7 @@ from app.config import get_settings
 from app.database import get_db
 from app.kafka.health import check_kafka
 from app.kafka.publisher import OrderPublishError, close_publisher
+from app.kafka.worker import OrderWorker
 from app.services.order_service import OrderNotFoundError
 from shared.logging.setup import configure_logging
 
@@ -20,9 +21,19 @@ configure_logging("order-service", get_settings().log_level)
 logger = logging.getLogger(__name__)
 
 @asynccontextmanager
-async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-    yield
-    close_publisher()
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    settings = get_settings()
+    worker: OrderWorker | None = None
+    if settings.consumer_enabled:
+        worker = OrderWorker(settings.kafka_bootstrap_servers)
+        worker.start()
+    app.state.worker = worker
+    try:
+        yield
+    finally:
+        if worker is not None:
+            worker.stop()
+        close_publisher()
 
 
 app = FastAPI(
@@ -60,16 +71,29 @@ def handle_database_unavailable(_: Request, exc: OperationalError) -> JSONRespon
 
 
 @app.get("/health", tags=["health"])
-def health(db: Session = Depends(get_db)) -> JSONResponse:
+def health(request: Request, db: Session = Depends(get_db)) -> JSONResponse:
+    worker: OrderWorker | None = getattr(request.app.state, "worker", None)
+    if worker is None:
+        consumer = "disabled"
+    else:
+        consumer = "running" if worker.running else "stopped"
+
     try:
         db.execute(text("SELECT 1"))
+        healthy = consumer != "stopped"
     except SQLAlchemyError:
-        logger.error("Health check failed: database unreachable")
-        return JSONResponse(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            content={"status": "unhealthy", "service": "order-service"},
-        )
-    return JSONResponse(content={"status": "ok", "service": "order-service"})
+        healthy = False
+
+    if not healthy:
+        logger.error("Health check failed: consumer=%s", consumer)
+    return JSONResponse(
+        status_code=200 if healthy else status.HTTP_503_SERVICE_UNAVAILABLE,
+        content={
+            "status": "ok" if healthy else "unhealthy",
+            "service": "order-service",
+            "consumer": consumer,
+        },
+    )
 
 
 @app.get("/health/kafka", tags=["health"])

@@ -189,7 +189,11 @@ def test_health(client: ApiClient) -> None:
     response = client.get("/health")
 
     assert response.status_code == 200
-    assert response.json() == {"status": "ok", "service": "order-service"}
+    assert response.json() == {
+        "status": "ok",
+        "service": "order-service",
+        "consumer": "disabled",
+    }
 
 
 class UnavailableSession:
@@ -217,6 +221,7 @@ def test_health_reports_unavailable_database(unavailable_db: ApiClient) -> None:
 
     assert response.status_code == 503
     assert response.json()["status"] == "unhealthy"
+    assert response.json()["consumer"] == "disabled"
 
 
 def test_create_order_reports_unavailable_database(

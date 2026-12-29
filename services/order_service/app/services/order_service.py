@@ -79,3 +79,46 @@ def list_orders(
     orders = db.scalars(query.order_by(Order.id.desc()).limit(limit).offset(offset))
     total = db.scalar(count_query) or 0
     return list(orders), total
+
+
+def mark_inventory_reserved(db: Session, order_id: int) -> Order:
+    order = _lock_order(db, order_id)
+    if order.status == OrderStatus.PENDING.value:
+        order.status = OrderStatus.INVENTORY_RESERVED.value
+        db.commit()
+        logger.info("Order id=%s status=INVENTORY_RESERVED", order_id)
+    else:
+        db.commit()
+        logger.info(
+            "Order id=%s already %s; ignoring inventory.reserved",
+            order_id,
+            order.status,
+        )
+    return order
+
+
+def mark_inventory_rejected(db: Session, order_id: int, reason: str) -> Order:
+    order = _lock_order(db, order_id)
+    # Only a still-pending order can be cancelled by an inventory rejection.
+    if order.status == OrderStatus.PENDING.value:
+        order.status = OrderStatus.CANCELLED.value
+        db.commit()
+        logger.info(
+            "Order id=%s cancelled after inventory rejection: %s", order_id, reason
+        )
+    else:
+        db.commit()
+        logger.info(
+            "Order id=%s already %s; ignoring inventory.rejected",
+            order_id,
+            order.status,
+        )
+    return order
+
+
+def _lock_order(db: Session, order_id: int) -> Order:
+    order = db.scalar(select(Order).where(Order.id == order_id).with_for_update())
+    if order is None:
+        db.rollback()
+        raise OrderNotFoundError(order_id)
+    return order

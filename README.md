@@ -2,7 +2,7 @@
 
 OrderFlow is a learning project for distributed backend engineering with FastAPI, PostgreSQL, and Apache Kafka.
 
-**Current status:** Phase 4 complete. New orders flow to the Inventory Service and then the simulated Payment Service. Orders still show `PENDING` because the Order Service starts consuming results in Phase 5.
+**Current status:** Phase 5.1 complete. The Order Service now consumes inventory results and moves an order from `PENDING` to `INVENTORY_RESERVED` or `CANCELLED`. Payment results are handled in Phase 5.2.
 
 ## What this project teaches
 
@@ -76,6 +76,7 @@ Copy `.env.example` to `.env` at the repository root. `.env` is ignored by Git.
 | Variable | Purpose |
 | --- | --- |
 | `ORDER_DATABASE_URL` | PostgreSQL URL used by the Order Service and Alembic. |
+| `ORDER_CONSUMER_ENABLED` | Runs the Order Kafka consumer. Defaults to `true`. |
 | `INVENTORY_DATABASE_URL` | PostgreSQL URL used by the Inventory Service and its Alembic migrations. |
 | `INVENTORY_CONSUMER_ENABLED` | Runs the Inventory Kafka consumer. Defaults to `true`. |
 | `PAYMENT_DATABASE_URL` | PostgreSQL URL used by the Payment Service and its Alembic migrations. |
@@ -209,7 +210,7 @@ uvicorn app.main:app --reload --port 8000
 
 Interactive API docs: http://127.0.0.1:8000/docs
 
-Start Kafka and run `python -m scripts.create_topics` before creating orders.
+Add `ORDER_CONSUMER_ENABLED=true` to `.env`, then start Kafka and run `python -m scripts.create_topics` before creating orders. The Order Service background consumer reads `inventory.reserved` and `inventory.rejected` and updates the order status.
 
 ## Run the Inventory Service
 
@@ -277,7 +278,7 @@ The `payment-service` consumer reads `inventory.reserved`, stores one simulated 
 | `GET` | `/api/v1/orders` | List orders, newest first. Optional `customer_id`, `limit` (1-100, default 20), `offset`. | 200, 422, 503 |
 | `GET` | `/api/v1/orders/{order_id}` | Retrieve one order and its items. | 200, 404, 422, 503 |
 | `GET` | `/api/v1/orders/{order_id}/status` | Retrieve the current order status. | 200, 404, 422, 503 |
-| `GET` | `/health` | Check that the service can reach PostgreSQL. | 200, 503 |
+| `GET` | `/health` | Check PostgreSQL and whether the order consumer is running. | 200, 503 |
 | `GET` | `/health/kafka` | Check that the Kafka broker is reachable. | 200, 503 |
 
 ### Create an order
@@ -354,12 +355,14 @@ Validation rules:
 {"order_id": 1, "status": "PENDING", "updated_at": "2026-12-29T05:03:08.648660Z"}
 ```
 
+After inventory reserves stock, this status becomes `INVENTORY_RESERVED`. If inventory rejects the order, the status becomes `CANCELLED`.
+
 ### Health
 
 `GET /health` returns `200 OK`:
 
 ```json
-{"status": "ok", "service": "order-service"}
+{"status": "ok", "service": "order-service", "consumer": "running"}
 ```
 
 ### Kafka health
@@ -528,4 +531,4 @@ Each service's tests use the PostgreSQL database in `TEST_DATABASE_URL`, apply t
 
 ## Next step
 
-Phase 5 has the Order Service consume inventory and payment results, confirm or cancel orders, release stock after a failed payment, and adds the Notification Service.
+Phase 5.2 has the Order Service consume payment results and confirm or cancel the order.

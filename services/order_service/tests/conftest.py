@@ -29,6 +29,7 @@ if runtime_url and (
 
 # Point the application at the test database before it is imported.
 os.environ["ORDER_DATABASE_URL"] = TEST_DATABASE_URL
+os.environ["ORDER_CONSUMER_ENABLED"] = "false"
 
 import httpx  # noqa: E402
 from anyio.from_thread import start_blocking_portal  # noqa: E402
