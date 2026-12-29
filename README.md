@@ -2,7 +2,7 @@
 
 OrderFlow is a learning project for distributed backend engineering with FastAPI, PostgreSQL, and Apache Kafka.
 
-**Current status:** Phase 3 complete. The Order Service publishes `orders.created`, and the Inventory Service consumes it to reserve or reject stock. Orders still show `PENDING` because the Order Service starts consuming results in Phase 5.
+**Current status:** Phase 4 complete. New orders flow to the Inventory Service and then the simulated Payment Service. Orders still show `PENDING` because the Order Service starts consuming results in Phase 5.
 
 ## What this project teaches
 
@@ -12,7 +12,7 @@ OrderFlow splits the work across four services:
 
 - Order Service (implemented)
 - Inventory Service (implemented)
-- Payment Service (planned)
+- Payment Service (implemented as a simulation)
 - Notification Service (planned)
 
 The services own their own data and will communicate asynchronously through Kafka.
@@ -52,6 +52,7 @@ orderflow/
             tests/
             pytest.ini
             requirements.txt
+        payment_service/         Same layout as the Inventory Service
     shared/
         events/              Event envelope, payloads, topics, connection, producer, consumer
         logging/             Logging setup
@@ -77,6 +78,11 @@ Copy `.env.example` to `.env` at the repository root. `.env` is ignored by Git.
 | `ORDER_DATABASE_URL` | PostgreSQL URL used by the Order Service and Alembic. |
 | `INVENTORY_DATABASE_URL` | PostgreSQL URL used by the Inventory Service and its Alembic migrations. |
 | `INVENTORY_CONSUMER_ENABLED` | Runs the Inventory Kafka consumer. Defaults to `true`. |
+| `PAYMENT_DATABASE_URL` | PostgreSQL URL used by the Payment Service and its Alembic migrations. |
+| `PAYMENT_CONSUMER_ENABLED` | Runs the Payment Kafka consumer. Defaults to `true`. |
+| `PAYMENT_SIMULATION_MODE` | `success`, `failure`, `limit`, or `random`. Defaults to `success`. |
+| `PAYMENT_SIMULATION_MAX_AMOUNT` | Highest amount that succeeds in `limit` mode. Defaults to `1000.00`. |
+| `PAYMENT_SIMULATION_FAILURE_RATE` | Share of payments that fail in `random` mode, from 0 to 1. Defaults to `0.2`. |
 | `TEST_DATABASE_URL` | Separate PostgreSQL database used only by pytest. |
 | `KAFKA_BOOTSTRAP_SERVERS` | Kafka broker address. Defaults to `localhost:9092`. |
 | `LOG_LEVEL` | Python logging level. Defaults to `INFO`. |
@@ -233,6 +239,35 @@ To watch the result events:
 docker exec -it orderflow-kafka /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server localhost:9092 --topic inventory.reserved --from-beginning
 docker exec orderflow-kafka /opt/kafka/bin/kafka-consumer-groups.sh --bootstrap-server localhost:9092 --describe --group inventory-service
 ```
+
+## Run the Payment Service
+
+The Payment Service is a local simulation. It does not connect to a payment provider, needs no API key, and does not accept or store card or bank details. A payment record contains only IDs, the order amount, a status, and a simulated failure reason.
+
+```powershell
+.\.venv\Scripts\Activate.ps1
+cd services\payment_service
+alembic upgrade head
+uvicorn app.main:app --port 8002
+```
+
+Interactive API docs: http://127.0.0.1:8002/docs
+
+| Mode | Behavior |
+| --- | --- |
+| `success` | Every payment succeeds. |
+| `failure` | Every payment fails with `simulated_decline`. |
+| `limit` | Amounts above `PAYMENT_SIMULATION_MAX_AMOUNT` fail with `simulated_amount_limit_exceeded`. |
+| `random` | Each payment fails with probability `PAYMENT_SIMULATION_FAILURE_RATE`. |
+
+To try a failure for one session:
+
+```powershell
+$env:PAYMENT_SIMULATION_MODE = "failure"
+uvicorn app.main:app --port 8002
+```
+
+The `payment-service` consumer reads `inventory.reserved`, stores one simulated payment for the order, and publishes `payments.completed` or `payments.failed`. A repeated event reuses the stored payment.
 
 ## Order Service API
 
@@ -418,6 +453,30 @@ Response `201 Created`:
 {"status": "ok", "service": "inventory-service", "consumer": "running"}
 ```
 
+## Payment Service API
+
+| Method | Path | Purpose | Status codes |
+| --- | --- | --- | --- |
+| `GET` | `/api/v1/payments/{order_id}` | Retrieve the simulated payment for an order. | 200, 404, 422, 503 |
+| `GET` | `/api/v1/payments` | List payments, newest first. Optional `status`, `limit`, `offset`. | 200, 422, 503 |
+| `GET` | `/health` | Check PostgreSQL and whether the consumer is running. | 200, 503 |
+
+`GET /api/v1/payments/1`:
+
+```json
+{
+  "id": 1,
+  "order_id": 1,
+  "customer_id": 42,
+  "amount": "39.98",
+  "status": "COMPLETED",
+  "failure_reason": null,
+  "created_at": "2026-12-29T07:10:00.000000Z"
+}
+```
+
+`GET /api/v1/payments?status=FAILED` returns `{"items": [...], "total": 1, "limit": 20, "offset": 0}`.
+
 ## Order Service data model
 
 Tables live in the `order_service` PostgreSQL schema.
@@ -435,6 +494,10 @@ Tables live in the `inventory_service` PostgreSQL schema.
 - `inventory`: `product_id` is both the primary key and a foreign key to `products`. Check constraints keep `available_quantity` and `reserved_quantity` from going negative.
 - `inventory_reservations`: one row per product in an order's decision, with status `RESERVED`, `REJECTED`, or `RELEASED`. `(order_id, product_id)` is unique, so an order cannot reserve the same product twice. `product_id` references `products`; `order_id` is a plain value.
 
+## Payment Service data model
+
+`payment_service.payments` has an identity primary key `id`, a unique `order_id`, and indexes on `customer_id` and `status`. Check constraints require a positive amount, a `COMPLETED` or `FAILED` status, and a `failure_reason` only on failed payments.
+
 ## Tests
 
 Kafka tests, from the repository root:
@@ -445,19 +508,19 @@ pytest -v
 
 Integration tests create and delete a temporary topic. They are skipped if Kafka is not running. Use `pytest -m "not integration"` to run only the unit tests.
 
-Service tests, from `services\order_service` or `services\inventory_service`:
+Service tests, from any service folder:
 
 ```powershell
 pytest -v
 ```
 
-Each service's tests use the PostgreSQL database in `TEST_DATABASE_URL`, apply that service's migrations there, and clear its tables after each test. Pytest refuses to run if that database has the same name as the runtime database. The Inventory tests include one Kafka flow test, which is skipped when Kafka is not running.
+Each service's tests use the PostgreSQL database in `TEST_DATABASE_URL`, apply that service's migrations there, and clear its tables after each test. Pytest refuses to run if that database has the same name as the runtime database. The Inventory and Payment tests each include one Kafka flow test, which is skipped when Kafka is not running.
 
 ## Current limitations
 
 - The Order Service publishes after committing the order. If that publish fails or the process crashes first, the order stays saved as `PENDING` without an event. Phase 7 addresses this with a transactional outbox.
-- Failed or invalid messages stop the consumer, and `/health` on the Inventory Service then returns `503`. Retries and dead-letter topics come in Phase 6.
-- A redelivered order event republishes its inventory result with a new `event_id`, so later consumers must tolerate duplicates.
+- Failed or invalid messages stop the consumer, and that service's `/health` then returns `503`. Retries and dead-letter topics come in Phase 6.
+- A redelivered event republishes its stored result with a new `event_id`, so later consumers must tolerate duplicates.
 - A rejection in which none of the products exists leaves no stored row. If such an event is redelivered after those product IDs are created, it is evaluated again.
 - Releasing reserved stock is added in Phase 5.
 - The client supplies `unit_price`. In a production system the price would come from a trusted catalog.
@@ -465,4 +528,4 @@ Each service's tests use the PostgreSQL database in `TEST_DATABASE_URL`, apply t
 
 ## Next step
 
-Phase 4 adds the Payment Service, which consumes `inventory.reserved` and simulates payment.
+Phase 5 has the Order Service consume inventory and payment results, confirm or cancel orders, release stock after a failed payment, and adds the Notification Service.

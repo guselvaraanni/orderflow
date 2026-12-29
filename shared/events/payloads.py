@@ -1,5 +1,5 @@
 from decimal import Decimal
-from typing import Annotated, Self, TypeVar
+from typing import Annotated, Literal, Self, TypeVar
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
@@ -9,7 +9,7 @@ MAX_BIGINT = 2**63 - 1
 SUPPORTED_VERSION = 1
 
 Id = Annotated[int, Field(gt=0, le=MAX_BIGINT)]
-Amount = Annotated[Decimal, Field(gt=0)]
+Amount = Annotated[Decimal, Field(gt=0, max_digits=12, decimal_places=2)]
 PayloadT = TypeVar("PayloadT", bound=BaseModel)
 
 
@@ -62,6 +62,23 @@ class InventoryRejectedPayload(Payload):
     customer_id: Id
     reason: str
     items: list[RejectedItemPayload] = Field(min_length=1)
+
+
+class PaymentCompletedPayload(Payload):
+    order_id: Id
+    customer_id: Id
+    payment_id: Id
+    amount: Amount
+    status: Literal["COMPLETED"] = "COMPLETED"
+
+
+class PaymentFailedPayload(Payload):
+    order_id: Id
+    customer_id: Id
+    payment_id: Id
+    amount: Amount
+    status: Literal["FAILED"] = "FAILED"
+    reason: str
 
 
 def build_event(event_type: str, payload: BaseModel) -> EventEnvelope:

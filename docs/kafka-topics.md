@@ -1,6 +1,6 @@
 # Kafka topics and event contracts
 
-This document is the Kafka contract for OrderFlow. `orders.created`, `inventory.reserved`, and `inventory.rejected` are implemented, with payload models in `shared/events/payloads.py`. Payment and order-status consumers arrive in later phases.
+This document is the Kafka contract for OrderFlow. The order, inventory, and payment events are implemented, with payload models in `shared/events/payloads.py`. Order-status, release, and notification handling arrive in Phase 5.
 
 Bootstrap server: `localhost:9092`
 
@@ -178,6 +178,7 @@ There is no infinite retry loop.
   "occurred_at": "2026-12-24T07:10:02.400Z",
   "payload": {
     "order_id": 1001,
+    "customer_id": 42,
     "payment_id": 88,
     "amount": "39.98",
     "status": "COMPLETED"
@@ -195,6 +196,7 @@ There is no infinite retry loop.
   "occurred_at": "2026-12-24T07:10:02.400Z",
   "payload": {
     "order_id": 1001,
+    "customer_id": 42,
     "payment_id": 89,
     "amount": "39.98",
     "status": "FAILED",
@@ -202,6 +204,8 @@ There is no infinite retry loop.
   }
 }
 ```
+
+`reason` is `simulated_decline` or `simulated_amount_limit_exceeded`.
 
 ### `inventory.release`
 
