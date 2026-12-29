@@ -1,0 +1,49 @@
+import logging
+from threading import Event, Thread
+
+from app.config import CONSUMER_GROUP
+from app.database import SessionLocal
+from app.kafka.handlers import FinalOrderHandler
+from shared.events.consumer import EventConsumer
+from shared.events.topics import ORDERS_CANCELLED, ORDERS_CONFIRMED
+
+logger = logging.getLogger(__name__)
+
+
+class NotificationWorker:
+    """Runs the final-order consumer on a background thread."""
+
+    def __init__(self, bootstrap_servers: str) -> None:
+        self._bootstrap_servers = bootstrap_servers
+        self._stop = Event()
+        self._thread = Thread(
+            target=self._run, name="notification-consumer", daemon=True
+        )
+        self.error: str | None = None
+
+    @property
+    def running(self) -> bool:
+        return self._thread.is_alive()
+
+    def start(self) -> None:
+        self._thread.start()
+
+    def stop(self, timeout: float = 15.0) -> None:
+        self._stop.set()
+        self._thread.join(timeout)
+
+    def _run(self) -> None:
+        consumer = EventConsumer(
+            self._bootstrap_servers,
+            CONSUMER_GROUP,
+            [ORDERS_CONFIRMED, ORDERS_CANCELLED],
+        )
+        handler = FinalOrderHandler(SessionLocal)
+        try:
+            while not self._stop.is_set():
+                consumer.poll_once(handler)
+        except Exception as exc:
+            self.error = str(exc)
+            logger.exception("Notification consumer stopped after a failure")
+        finally:
+            consumer.close()

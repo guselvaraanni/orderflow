@@ -1,6 +1,6 @@
 # Kafka topics and event contracts
 
-This document is the Kafka contract for OrderFlow. The Order Service publishes `orders.confirmed` and `orders.cancelled` after an order reaches a final status. Payload models are in `shared/events/payloads.py`.
+This document is the Kafka contract for OrderFlow. The Notification Service records `orders.confirmed` and `orders.cancelled`. Payload models are in `shared/events/payloads.py`.
 
 Bootstrap server: `localhost:9092`
 

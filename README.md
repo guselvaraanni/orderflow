@@ -2,7 +2,7 @@
 
 OrderFlow is a learning project for distributed backend engineering with FastAPI, PostgreSQL, and Apache Kafka.
 
-**Current status:** Phase 5.4 complete. When an order reaches `CONFIRMED` or `CANCELLED`, the Order Service publishes `orders.confirmed` or `orders.cancelled`. The Notification Service is Phase 5.5.
+**Current status:** Phase 5.5 complete. The Notification Service records confirmed and cancelled orders. A full lifecycle check across the running services is Phase 5.6.
 
 ## What this project teaches
 
@@ -13,7 +13,7 @@ OrderFlow splits the work across four services:
 - Order Service (implemented)
 - Inventory Service (implemented)
 - Payment Service (implemented as a simulation)
-- Notification Service (planned)
+- Notification Service (implemented)
 
 The services own their own data and will communicate asynchronously through Kafka.
 
@@ -53,6 +53,7 @@ orderflow/
             pytest.ini
             requirements.txt
         payment_service/         Same layout as the Inventory Service
+        notification_service/    Same layout as the Payment Service
     shared/
         events/              Event envelope, payloads, topics, connection, producer, consumer
         logging/             Logging setup
@@ -85,6 +86,8 @@ Copy `.env.example` to `.env` at the repository root. `.env` is ignored by Git.
 | `PAYMENT_SIMULATION_MAX_AMOUNT` | Highest amount that succeeds in `limit` mode. Defaults to `1000.00`. |
 | `PAYMENT_SIMULATION_FAILURE_RATE` | Share of payments that fail in `random` mode, from 0 to 1. Defaults to `0.2`. |
 | `TEST_DATABASE_URL` | Separate PostgreSQL database used only by pytest. |
+| `NOTIFICATION_DATABASE_URL` | PostgreSQL URL used by the Notification Service and its Alembic migrations. |
+| `NOTIFICATION_CONSUMER_ENABLED` | Runs the Notification Kafka consumer. Defaults to `true`. |
 | `KAFKA_BOOTSTRAP_SERVERS` | Kafka broker address. Defaults to `localhost:9092`. |
 | `LOG_LEVEL` | Python logging level. Defaults to `INFO`. |
 
@@ -270,6 +273,44 @@ uvicorn app.main:app --port 8002
 ```
 
 The `payment-service` consumer reads `inventory.reserved`, stores one simulated payment for the order, and publishes `payments.completed` or `payments.failed`. A repeated event reuses the stored payment.
+
+## Run the Notification Service
+
+The Notification Service records order outcomes in PostgreSQL. It does not send email or SMS.
+
+```powershell
+.\.venv\Scripts\Activate.ps1
+cd services\notification_service
+alembic upgrade head
+uvicorn app.main:app --port 8003
+```
+
+Interactive API docs: http://127.0.0.1:8003/docs
+
+The `notification-service` consumer reads `orders.confirmed` and `orders.cancelled`. Each event ID is stored once, so a repeated event does not create a second notification.
+
+## Notification Service API
+
+| Method | Path | Purpose | Status codes |
+| --- | --- | --- | --- |
+| `GET` | `/api/v1/notifications` | List notifications, newest first. Optional `order_id`, `limit`, `offset`. | 200, 422, 503 |
+| `GET` | `/health` | Check PostgreSQL and whether the consumer is running. | 200, 503 |
+
+`GET /api/v1/notifications` returns `{"items": [...], "total": 1, "limit": 20, "offset": 0}`. A recorded confirmation looks like this:
+
+```json
+{
+  "id": 1,
+  "event_id": "dddddddd-eeee-ffff-0000-111111111111",
+  "order_id": 1,
+  "customer_id": 42,
+  "event_type": "orders.confirmed",
+  "order_status": "CONFIRMED",
+  "reason": null,
+  "status": "RECORDED",
+  "created_at": "2026-12-29T07:40:00.000000Z"
+}
+```
 
 ## Order Service API
 
@@ -526,10 +567,10 @@ Each service's tests use the PostgreSQL database in `TEST_DATABASE_URL`, apply t
 - Failed or invalid messages stop the consumer, and that service's `/health` then returns `503`. Retries and dead-letter topics come in Phase 6.
 - A redelivered event republishes its stored result with a new `event_id`, so later consumers must tolerate duplicates.
 - A rejection in which none of the products exists leaves no stored row. If such an event is redelivered after those product IDs are created, it is evaluated again.
-- Notification records are added in Phase 5.5.
+- Notifications are stored locally. No email or SMS provider is used.
 - The client supplies `unit_price`. In a production system the price would come from a trusted catalog.
 - There is no authentication.
 
 ## Next step
 
-Phase 5.5 adds the Notification Service, which records `orders.confirmed` and `orders.cancelled`.
+Phase 5.6 checks the full order lifecycle across the running services.
