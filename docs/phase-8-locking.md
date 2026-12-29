@@ -1,6 +1,6 @@
 # Phase 8 - Locking review
 
-Phase 8 checks that concurrent work cannot oversell stock, double-charge, or deadlock. Phase 8.1 records the locks already in the code and adds a test for overlapping multi-product reservations.
+Phase 8 checks that concurrent work cannot oversell stock, double-charge, or deadlock. Phase 8.1 records the locks already in the code and adds a test for overlapping multi-product reservations. Phase 8.2 adds concurrent reservation and release tests.
 
 ## Why locks are needed
 
@@ -30,7 +30,7 @@ The unique `(order_id, product_id)` reservation key is a second guard. If two de
 3. Lock the reservation rows.
 4. Return quantities only for rows still `RESERVED`.
 
-A repeated release sees `RELEASED` and changes nothing.
+A repeated release sees `RELEASED` and changes nothing. Concurrent releases of the same order wait on the stock lock, then only the first release returns the quantity. Concurrent reservation and release must keep `available_quantity + reserved_quantity` equal to the starting stock, and `reserved_quantity` must match the sum of rows still `RESERVED`.
 
 ## Stock updates
 
@@ -42,6 +42,5 @@ The Order Service locks the order row with `SELECT ... FOR UPDATE` before changi
 
 ## What later Phase 8 steps add
 
-- 8.2 Concurrent reservation and release.
 - 8.3 Concurrent restock and reservation.
 - 8.4 Concurrent order status updates.
